@@ -61,6 +61,21 @@ class BookingRepository:
         ).unique()
         return list(items), total or 0
 
+    def list_active_overlapping(
+        self, facility_id: int, start: datetime, end: datetime
+    ) -> list[Booking]:
+        """Rezervările active ale unei facilități care se suprapun cu [start, end)."""
+        return list(
+            self.db.scalars(
+                select(Booking).where(
+                    Booking.facility_id == facility_id,
+                    Booking.status == BookingStatus.CONFIRMED,
+                    Booking.start_time < end,
+                    Booking.end_time > start,
+                )
+            )
+        )
+
     def count_overlapping(
         self,
         facility_id: int,

@@ -46,11 +46,14 @@ Până la autentificarea JWT (Epic 3), utilizatorul este identificat prin antetu
 |---|---|---|
 | GET | `/health` | Starea aplicației și a bazei de date |
 | GET | `/facilities` | Lista facilităților |
+| GET | `/facilities/{id}/availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Starea fiecărei ore (`free`, `booked`, `class`, `maintenance`, `past`); implicit 7 zile de azi, maximum 31 |
 | POST | `/bookings` | Creează rezervare (201) |
 | GET | `/bookings?scope=upcoming\|history\|all&page=1&pageSize=20` | Rezervările mele |
 | GET | `/bookings/{id}` | Detalii rezervare |
 | PATCH | `/bookings/{id}` | Mută rezervarea în alt interval |
 | POST | `/bookings/{id}/cancel` | Anulează rezervarea (rămâne în istoric) |
+| GET | `/users/me` | Profilul utilizatorului curent (id, nume, e-mail, rol) |
+| PATCH | `/users/me` | Actualizează `firstName` și/sau `lastName` (rolul și e-mailul nu se schimbă) |
 
 Exemplu de creare:
 
