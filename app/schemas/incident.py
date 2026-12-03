@@ -41,6 +41,14 @@ class IncidentCreate(CamelModel):
     impact_token: str | None = Field(default=None, max_length=100)
 
 
+class IncidentReopen(CamelModel):
+    """Corpul pentru POST /admin/incidents/{id}/reopen (KAN-58)."""
+
+    reopen_from: datetime  # ora fixă de la care facilitatea redevine disponibilă
+    # „Echipa tehnică a confirmat că facilitatea este sigură” – obligatoriu `true`.
+    safety_confirmed: bool
+
+
 class AffectedBookingImpact(CamelModel):
     """O rezervare care ar fi anulată de blocare."""
 
@@ -99,6 +107,7 @@ class IncidentOut(CamelModel):
     public_reason: str
     start_time: datetime
     end_time: datetime
+    # Ora de la care facilitatea a fost redeschisă anticipat (KAN-58).
     reopened_at: datetime | None
     affected_bookings: int
     quotas_refunded: int

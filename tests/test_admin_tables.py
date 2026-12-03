@@ -30,6 +30,7 @@ from tests.conftest import ADMIN, ANDREI, ROOT, SALA, TEREN, TEST_URL, headers
 
 START = datetime(2030, 1, 8, 10)
 END = datetime(2030, 1, 8, 12)
+BEFORE_START = datetime(2030, 1, 8, 9)
 
 
 def make_activity(db, **overrides) -> UniversityActivity:
@@ -214,7 +215,9 @@ def test_early_reopen_must_be_complete_and_inside_the_period(db):
     assert incident.status is IncidentStatus.REOPENED_EARLY
     rejected(db, lambda: make_incident(db, **reopen(reopened_by_user_id=None)))
     rejected(db, lambda: make_incident(db, **reopen(reopened_from=END)))
-    rejected(db, lambda: make_incident(db, **reopen(reopened_from=START)))
+    rejected(db, lambda: make_incident(db, **reopen(reopened_from=BEFORE_START)))
+    # De la început: blocarea este ridicată în întregime (KAN-58).
+    assert make_incident(db, **reopen(reopened_from=START)).reopened_from == START
 
 
 # ---------- blocked_slots și notifications ----------
@@ -312,3 +315,27 @@ def test_migration_is_safe_to_run_on_an_up_to_date_database():
     with psycopg.connect(dsn, autocommit=True) as conn:
         for _ in range(2):
             conn.execute(script.read_text(encoding="utf-8"))
+
+
+def test_reopen_migration_relaxes_the_constraint():
+    """KAN-58: pe o bază cu vechea regulă (`>`), migrarea o înlocuiește (`>=`)."""
+    script = (
+        ROOT / "database" / "migrations" / "2026-12-03_incident_reopen_from_start.sql"
+    )
+    dsn = TEST_URL.replace("postgresql+psycopg://", "postgresql://")
+    definition = (
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE conname = 'ck_incidents_reopen'"
+    )
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        current = conn.execute(definition).fetchone()[0]
+        conn.execute("ALTER TABLE incidents DROP CONSTRAINT ck_incidents_reopen")
+        conn.execute(
+            "ALTER TABLE incidents ADD CONSTRAINT ck_incidents_reopen CHECK ("
+            + current.removeprefix("CHECK (").removesuffix(")").replace(">=", ">")
+            + ")"
+        )
+        assert ">=" not in conn.execute(definition).fetchone()[0]
+        for _ in range(2):
+            conn.execute(script.read_text(encoding="utf-8"))
+        assert conn.execute(definition).fetchone()[0] == current

@@ -18,3 +18,9 @@ class IncidentRepository:
 
     def get(self, incident_id: int) -> Incident | None:
         return self.db.scalar(select(Incident).where(Incident.id == incident_id))
+
+    def get_for_update(self, incident_id: int) -> Incident | None:
+        """Incidentul, blocat până la commit (deblocările simultane se așteaptă)."""
+        return self.db.scalar(
+            select(Incident).where(Incident.id == incident_id).with_for_update()
+        )

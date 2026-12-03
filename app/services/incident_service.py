@@ -1,4 +1,5 @@
-"""Închiderile de mentenanță: previzualizarea (KAN-56) și blocarea (KAN-57).
+"""Închiderile de mentenanță: previzualizarea (KAN-56), blocarea (KAN-57) și
+deblocarea anticipată (KAN-58).
 
 Fluxul **Închidere de Mentenanță**: administratorul vede întâi impactul, fără ca
 nimic să fie modificat („Ciornă – nicio acțiune aplicată”), apoi confirmă.
@@ -23,6 +24,11 @@ Reguli (aceleași ca în frontend):
   studenților li se restituie cota lunară;
 - persoanele de pe lista de așteptare pentru interval primesc doar o informare.
 
+Deblocarea anticipată (KAN-58), după confirmarea siguranței: intervalul blocat se
+scurtează până la ora aleasă (sau dispare), deci orele rămase redevin libere.
+Rezervările anulate NU se reactivează; titularii lor primesc o notificare că pot
+rezerva din nou, iar locurile se oferă celor de pe lista de așteptare.
+
 `impactToken` este amprenta impactului: „<nr. rezervări>.<HMAC>”, HMAC peste
 facilitate, interval și rezervările afectate. Trimisă înapoi la blocare, arată
 dacă între timp s-a schimbat ceva (409 IMPACT_CHANGED_REVIEW_REQUIRED).
@@ -36,6 +42,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.security import derive_key
 from app.core.time import now_local, to_local_naive
@@ -67,9 +74,11 @@ from app.schemas.incident import (
     IncidentFacility,
     IncidentOut,
     IncidentPreviewOut,
+    IncidentReopen,
 )
 from app.services.audit_service import AuditService, describe_slot
 from app.services.booking_service import BookingService
+from app.services.waitlist_offers import WaitlistOffers
 
 # O blocare durează cel mult o săptămână; pentru mai mult se face alta, ulterior.
 MAX_BLOCK = timedelta(days=7)
@@ -168,6 +177,16 @@ class IncidentService:
             raise NotFoundError(f"Incidentul {incident_id} nu există.")
         return incident
 
+    @staticmethod
+    def status_of(incident: Incident) -> IncidentStatus:
+        """Starea afișată: o blocare activă a cărei perioadă a trecut este „închisă”."""
+        if (
+            incident.status == IncidentStatus.ACTIVE
+            and incident.end_time <= now_local()
+        ):
+            return IncidentStatus.CLOSED
+        return incident.status
+
     def present(self, incident: Incident) -> IncidentOut:
         """Incidentul în forma din API (facilitatea și autorul cu nume)."""
         facility = self.db.get(Facility, incident.facility_id)
@@ -177,11 +196,11 @@ class IncidentService:
             code=incident.code,
             facility=IncidentFacility(id=facility.id, name=facility.name),
             type=incident.type,
-            status=incident.status,
+            status=self.status_of(incident),
             public_reason=incident.public_reason,
             start_time=incident.start_time,
             end_time=incident.end_time,
-            reopened_at=incident.reopened_at,
+            reopened_at=incident.reopened_from,
             affected_bookings=incident.affected_bookings,
             quotas_refunded=incident.quotas_refunded,
             notified_users=incident.notified_users,
@@ -429,6 +448,156 @@ class IncidentService:
                 "1 persoană notificată"
                 if notified == 1
                 else f"{notified} persoane notificate"
+            )
+        return " · ".join(parts)
+
+    # ---------- deblocare anticipată (KAN-58) ----------
+    def reopen(self, admin: User, incident_id: int, body: IncidentReopen) -> Incident:
+        """Redeschide facilitatea de la `reopenFrom`; totul într-o tranzacție.
+
+        Rezervările anulate de blocare rămân anulate (titularii au fost deja anunțați
+        și poate și-au refăcut planurile); primesc doar vestea că pot rezerva din nou.
+        """
+        incident = self.incidents.get_for_update(incident_id)
+        if incident is None:
+            raise NotFoundError(f"Incidentul {incident_id} nu există.")
+        if not body.safety_confirmed:
+            raise UnprocessableError(
+                "Deblocarea cere confirmarea siguranței de către echipa tehnică "
+                "(safetyConfirmed: true).",
+                code="SAFETY_CONFIRMATION_REQUIRED",
+            )
+        if self.status_of(incident) != IncidentStatus.ACTIVE:
+            raise ConflictError(
+                "Incidentul nu mai este activ (a fost deja redeschis sau perioada "
+                "s-a încheiat).",
+                code="INCIDENT_NOT_ACTIVE",
+            )
+        reopen_from = self._reopen_from(incident, body)
+        facility = self.facilities.get_for_update(incident.facility_id)
+
+        # 1. Orele rămase redevin libere: blocarea se scurtează sau dispare.
+        slot = self.blocked_slots.get_for_incident(incident.id)
+        if slot is not None:
+            if reopen_from <= slot.start_time:
+                self.blocked_slots.delete(slot)
+            else:
+                slot.end_time = min(slot.end_time, reopen_from)
+        incident.status = IncidentStatus.REOPENED_EARLY
+        incident.reopened_at = now_local()
+        incident.reopened_from = reopen_from
+        incident.reopened_by_user_id = admin.id
+        self.db.flush()
+
+        # 2. Cei ale căror rezervări au fost anulate pot rezerva din nou (doar anunț).
+        announced = self._announce_reopening(incident, facility, reopen_from)
+        # 3. Locurile libere se oferă listei de așteptare, ca la o anulare obișnuită.
+        offers = self._offer_freed_places(facility, reopen_from, incident.end_time)
+
+        self.audit.record(
+            AuditEventType.FACILITY_REOPENED,
+            "Deblocare anticipată",
+            actor_id=admin.id,
+            description=(
+                f"{facility.name} redevine disponibilă de la "
+                f"{reopen_from:%d.%m.%Y, %H:%M} "
+                f"(blocarea era până la {incident.end_time:%d.%m.%Y, %H:%M}). "
+                "Siguranța a fost confirmată de echipa tehnică."
+            ),
+            result=self._reopen_summary(announced, offers),
+            reference=incident.code,
+            facility_id=facility.id,
+            incident_id=incident.id,
+        )
+        self.db.commit()
+        return incident
+
+    @staticmethod
+    def _reopen_from(incident: Incident, body: IncidentReopen) -> datetime:
+        """Ora de redeschidere: fixă, în perioada blocării, cel mult ora curentă."""
+        value = to_local_naive(body.reopen_from)
+        if (value.minute, value.second, value.microsecond) != (0, 0, 0):
+            raise UnprocessableError(
+                "Ora de redeschidere trebuie să fie o oră fixă.",
+                code="INVALID_TIME_RANGE",
+            )
+        if not incident.start_time <= value < incident.end_time:
+            raise UnprocessableError(
+                "Ora de redeschidere trebuie să fie în intervalul blocării.",
+                code="INVALID_TIME_RANGE",
+            )
+        if value < now_local().replace(minute=0, second=0, microsecond=0):
+            raise UnprocessableError(
+                "Ora de redeschidere a trecut deja.", code="INVALID_TIME_RANGE"
+            )
+        return value
+
+    def _announce_reopening(
+        self, incident: Incident, facility: Facility, reopen_from: datetime
+    ) -> int:
+        """Notificare (categoria `reopening`) pentru titularii rezervărilor anulate
+        de blocare din orele redeschise. Întoarce câte persoane au fost anunțate."""
+        start = max(reopen_from, now_local())
+        cancelled = self.bookings.list_cancelled_overlapping(
+            facility.id, start, incident.end_time, CancellationSource.MAINTENANCE
+        )
+        users = sorted({b.user_id for b in cancelled})
+        for user_id in users:
+            self.db.add(
+                Notification(
+                    user_id=user_id,
+                    category=NotificationCategory.REOPENING,
+                    title=f"{facility.name} s-a redeschis mai devreme",
+                    body=(
+                        f"{facility.name} este din nou disponibilă de la "
+                        f"{reopen_from:%d.%m.%Y, %H:%M}. Rezervarea anulată nu se "
+                        "reactivează, dar poți rezerva din nou dacă intervalul este "
+                        "liber."
+                    ),
+                    incident_id=incident.id,
+                )
+            )
+            self.audit.record(
+                AuditEventType.NOTIFICATION_SENT,
+                "Notificare despre redeschidere",
+                actor_id=None,
+                description=f"{incident.code} · facilitatea s-a redeschis anticipat",
+                result="Trimisă în aplicație",
+                reference=incident.code,
+                target_user_id=user_id,
+                facility_id=facility.id,
+                incident_id=incident.id,
+            )
+        self.db.flush()
+        return len(users)
+
+    def _offer_freed_places(
+        self, facility: Facility, start: datetime, end: datetime
+    ) -> int:
+        """Oferă locurile din orele redeschise celor care le așteaptă."""
+        step = timedelta(minutes=get_settings().slot_minutes)
+        waiting = self.waitlist.count_open_by_slot(facility.id, start, end)
+        offers = WaitlistOffers(self.db)
+        return sum(
+            offers.offer_freed_slot(facility.id, slot_start, slot_start + step)
+            for slot_start in sorted(waiting)
+        )
+
+    @staticmethod
+    def _reopen_summary(announced: int, offers: int) -> str:
+        """„Redeschisă · 2 persoane anunțate · 1 ofertă din lista de așteptare”."""
+        parts = ["Redeschisă"]
+        if announced:
+            parts.append(
+                "1 persoană anunțată"
+                if announced == 1
+                else f"{announced} persoane anunțate"
+            )
+        if offers:
+            parts.append(
+                "1 ofertă din lista de așteptare"
+                if offers == 1
+                else f"{offers} oferte din lista de așteptare"
             )
         return " · ".join(parts)
 

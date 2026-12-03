@@ -176,7 +176,7 @@ CREATE TABLE incidents (
         (status = 'reopened_early') = (reopened_at IS NOT NULL)
         AND (reopened_at IS NULL) = (reopened_from IS NULL)
         AND (reopened_at IS NULL) = (reopened_by_user_id IS NULL)
-        AND (reopened_from IS NULL OR (reopened_from > start_time AND reopened_from < end_time))
+        AND (reopened_from IS NULL OR (reopened_from >= start_time AND reopened_from < end_time))
     )
 );
 CREATE INDEX ix_incidents_facility_start ON incidents (facility_id, start_time);

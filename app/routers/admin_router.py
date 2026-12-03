@@ -27,7 +27,7 @@ router = APIRouter(
 )
 router.include_router(admin_activities_router.router)  # KAN-55: /admin/activities
 router.include_router(admin_audit_router.router)  # KAN-59: /admin/audit-log
-router.include_router(admin_incidents_router.router)  # KAN-56, KAN-57: /admin/incidents
+router.include_router(admin_incidents_router.router)  # KAN-56…58: /admin/incidents
 
 fallback_router = APIRouter(
     prefix="/admin", dependencies=[Depends(require_admin)], include_in_schema=False

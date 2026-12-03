@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Booking, BookingStatus
+from app.models.enums import CancellationSource
 
 
 class BookingScope(str, Enum):
@@ -85,6 +86,28 @@ class BookingRepository:
                     Booking.start_time < end,
                     Booking.end_time > start,
                 )
+            )
+        )
+
+    def list_cancelled_overlapping(
+        self,
+        facility_id: int,
+        start: datetime,
+        end: datetime,
+        source: CancellationSource,
+    ) -> list[Booking]:
+        """Rezervările anulate de `source` care se suprapun cu [start, end)."""
+        return list(
+            self.db.scalars(
+                select(Booking)
+                .where(
+                    Booking.facility_id == facility_id,
+                    Booking.status == BookingStatus.CANCELLED,
+                    Booking.cancelled_by == source,
+                    Booking.start_time < end,
+                    Booking.end_time > start,
+                )
+                .order_by(Booking.start_time, Booking.id)
             )
         )
 

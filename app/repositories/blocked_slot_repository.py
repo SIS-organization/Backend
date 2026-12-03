@@ -74,6 +74,12 @@ class BlockedSlotRepository:
             )
         )
 
+    def get_for_incident(self, incident_id: int) -> BlockedSlot | None:
+        """Intervalul blocat de o închidere de mentenanță (KAN-57)."""
+        return self.db.scalars(
+            select(BlockedSlot).where(BlockedSlot.incident_id == incident_id).limit(1)
+        ).first()
+
     def delete(self, slot: BlockedSlot) -> None:
         """Eliberează intervalul (de exemplu o apariție anulată a unei activități)."""
         self.db.delete(slot)
