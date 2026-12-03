@@ -3,11 +3,12 @@
 from datetime import datetime
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.models.enums import AuditEventType, pg_enum
 from app.models.mixins import NOW_LOCAL
+from app.models.user import User
 
 
 class AuditLogEntry(Base):
@@ -35,3 +36,6 @@ class AuditLogEntry(Base):
     activity_id: Mapped[int | None] = mapped_column(
         ForeignKey("university_activities.id")
     )
+
+    # Autorul acțiunii (None pentru acțiunile sistemului).
+    actor: Mapped[User | None] = relationship(foreign_keys=[actor_user_id])

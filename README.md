@@ -312,6 +312,34 @@ erDiagram
     }
 ```
 
+### Jurnal de acțiuni (KAN-59)
+
+Fiecare acțiune se salvează cu **cine** (`actor`: id, nume, rol; `null` = sistemul), **ce** (`type`, `title`,
+`description`, `result`, `reference` – ex. codul rezervării) și **când** (`occurredAt`, ora locală cu offset).
+
+- `GET /admin/audit-log` – doar administratori. Filtre opționale: `date` (ziua, ora locală), `type`
+  (`AuditEventType`), `facilityId`, `actorId`; paginare `page` / `pageSize` (max. 100). Cele mai noi primele.
+- `GET /admin/audit-log/export?date=YYYY-MM-DD` – CSV pentru Excel (UTF-8 cu BOM, separator `;`), cel mult
+  10 000 de rânduri, cu `Cache-Control: no-store`. Celulele care încep cu `=`, `+`, `-`, `@` primesc un `'`
+  în față (Excel nu le execută ca formule). `format=xlsx` din Swagger nu este implementat încă (400).
+
+Ce se înregistrează acum:
+
+| Acțiune | `type` | Autor |
+|---|---|---|
+| rezervare nouă (`POST /bookings`) | `reservation_confirmed` | titularul |
+| rezervare din lista de așteptare (acceptarea ofertei) | `reservation_confirmed` (+ `booking_cancelled` pentru cea mutată) | titularul |
+| anulare (`POST /bookings/{id}/cancel`) | `booking_cancelled` | titularul sau **administratorul** care a anulat |
+| oferta din lista de așteptare | `notification_sent` | sistemul |
+
+Garanții:
+
+- intrarea se scrie **în aceeași tranzacție** cu acțiunea (`AuditService.record()` nu face commit): o acțiune
+  eșuată nu lasă urme, iar dacă jurnalul nu poate fi scris, acțiunea este anulată;
+- jurnalul nu poate fi modificat sau șters (trigger în DB, KAN-13);
+- endpoint-urile de administrare noi folosesc `AuditService(db).record(tip, titlu, actor_id=..., ...)`
+  înainte de commit (KAN-55…KAN-58 vor înregistra activitățile, închiderile și redeschiderile).
+
 ### Reguli de rezervare
 
 - exact 60 de minute, începând la oră fixă, în programul 08:00–21:00;

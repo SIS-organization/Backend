@@ -201,6 +201,13 @@ class WaitlistService:
             )
         )
         entry.status = WaitlistStatus.FULFILLED
+        # KAN-59: rezervarea nouă apare în jurnal, cu sursa ei.
+        self.booking_rules.audit.booking_confirmed(
+            booking,
+            self.booking_rules.code(booking),
+            actor=user,
+            note="din lista de așteptare" + (" (mutare)" if old else ""),
+        )
 
         if old is not None:
             # Mutarea ÎNLOCUIEȘTE rezervarea veche: nu se adaugă una în plus,
@@ -209,6 +216,9 @@ class WaitlistService:
             old.cancelled_by = CancellationSource.USER
             old.cancel_reason = (
                 f"Mutată pe {entry.start_time:%d.%m.%Y %H:%M} (lista de așteptare)."
+            )
+            self.booking_rules.audit.booking_cancelled(
+                old, self.booking_rules.code(old), actor=user
             )
             # Celelalte cereri de mutare ale aceleiași rezervări nu mai au sens.
             for other in self.entries.list_open_replacing(old.id, exclude_id=entry.id):

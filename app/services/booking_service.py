@@ -19,6 +19,7 @@ from app.repositories.booking_repository import BookingRepository, BookingScope
 from app.repositories.facility_repository import FacilityRepository
 from app.schemas.booking import BookingOut, BookingUser
 from app.schemas.facility import FacilitySummary
+from app.services.audit_service import AuditService
 from app.services.waitlist_offers import WaitlistOffers
 
 # Motivele pentru care o facilitate nu poate fi folosită (nu e o activitate USV).
@@ -37,7 +38,13 @@ class BookingService:
         self.bookings = BookingRepository(db)
         self.facilities = FacilityRepository(db)
         self.blocked_slots = BlockedSlotRepository(db)
+        self.audit = AuditService(db)
         self.settings = get_settings()
+
+    @staticmethod
+    def code(booking: Booking) -> str:
+        """Codul afișat în interfață și în jurnal (ex. „USV-0108-12”)."""
+        return f"USV-{booking.start_time:%m%d}-{booking.id}"
 
     # ---------- CREATE ----------
     def create(
@@ -59,6 +66,8 @@ class BookingService:
                 end_time=end,
             )
         )
+        # KAN-59: în aceeași tranzacție cu rezervarea.
+        self.audit.booking_confirmed(booking, self.code(booking), actor=user)
         self.db.commit()
         return self._reload(booking.id)
 
@@ -93,7 +102,7 @@ class BookingService:
         )
         return BookingOut(
             id=booking.id,
-            code=f"USV-{booking.start_time:%m%d}-{booking.id}",
+            code=self.code(booking),
             facility=FacilitySummary(
                 id=booking.facility.id,
                 name=booking.facility.name,
@@ -184,6 +193,8 @@ class BookingService:
             CancellationSource.ADMINISTRATOR if by_admin else CancellationSource.USER
         )
         booking.cancel_reason = (reason or "").strip() or None
+        # KAN-59: autorul este cel care anulează (titularul sau administratorul).
+        self.audit.booking_cancelled(booking, self.code(booking), actor=user)
         notified = WaitlistOffers(self.db).offer_freed_slot(
             booking.facility_id, booking.start_time, booking.end_time
         )

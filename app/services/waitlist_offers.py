@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.time import now_local
 from app.models import (
+    AuditEventType,
     Notification,
     NotificationCategory,
     WaitlistEntry,
@@ -21,6 +22,7 @@ from app.repositories.blocked_slot_repository import BlockedSlotRepository
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.facility_repository import FacilityRepository
 from app.repositories.waitlist_repository import WaitlistRepository
+from app.services.audit_service import AuditService, describe_slot
 
 
 class WaitlistOffers:
@@ -109,5 +111,16 @@ class WaitlistOffers:
                 booking_id=entry.replace_booking_id,
                 waitlist_entry_id=entry.id,
             )
+        )
+        # KAN-59: notificarea este trimisă de sistem (fără autor), către titular.
+        AuditService(self.db).record(
+            AuditEventType.NOTIFICATION_SENT,
+            "Ofertă din lista de așteptare",
+            actor_id=None,
+            description=describe_slot(facility_name, entry.start_time, entry.end_time)
+            + " · notificare în aplicație",
+            result="Trimisă",
+            target_user_id=entry.user_id,
+            facility_id=entry.facility_id,
         )
         self.db.flush()
