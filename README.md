@@ -347,6 +347,22 @@ Reguli:
 Neimplementat încă: restituirea cotei (cota lunară nu există încă), informarea organizatorului (este un text, nu un cont)
 și oferirea intervalelor eliberate listei de așteptare (pe un interval blocat nu se poate intra pe listă).
 
+### Orarul universitar al zilei (KAN-79)
+
+Doar administratori. `GET /admin/schedule?date=YYYY-MM-DD&facilityId=` (`date` obligatoriu) – doar citire:
+
+- `entries`: rândurile tabelului „Orarul universitar”, din `blocked_slots`, tăiate la programul zilei (08:00–21:00),
+  în ordinea orei: aparițiile activităților USV (`course` / `event`, cu `activityId`, sursa „Curs universitar ·
+  organizator”) și închiderile de mentenanță (`repair` pentru reparații și defecțiuni, altfel `maintenance`, cu
+  `incidentId`, sursa „Incident INC-…”). O închidere de mai multe zile apare în fiecare zi; una redeschisă anticipat
+  apare scurtată (sau deloc, dacă a fost ridicată de la început). `facilityId` restrânge doar tabelul (facilitate
+  inexistentă → `404`);
+- `facilities`: câte un card pentru fiecare facilitate – `closed` (dezactivată), `under_maintenance` (o închidere în
+  ziua respectivă; are prioritate), `university_activity` (activități USV în zi) sau `operational`, cu `statusLabel`
+  și `note` (ex. „Astăzi · 14:00–16:00”, „Curs · 10:00–12:00 (+1)”);
+- `activeIncident`: închiderea activă din zi (cea în desfășurare, altfel cea mai devreme), în forma `Incident`, sau
+  `null`.
+
 ### Închidere de mentenanță (KAN-56, KAN-57, KAN-58, KAN-78)
 
 Doar administratori.

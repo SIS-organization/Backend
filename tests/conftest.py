@@ -97,6 +97,7 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr("app.services.audit_service.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.services.activity_service.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.services.incident_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.schedule_service.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

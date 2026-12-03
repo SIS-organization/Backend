@@ -40,6 +40,24 @@ class BlockedSlotRepository:
             .limit(1)
         ).first()
 
+    def list_between(
+        self, start: datetime, end: datetime, facility_id: int | None = None
+    ) -> list[BlockedSlot]:
+        """Intervalele blocate (toate facilitățile sau una) suprapuse cu [start, end),
+        în ordinea începerii."""
+        query = select(BlockedSlot).where(
+            BlockedSlot.start_time < end, BlockedSlot.end_time > start
+        )
+        if facility_id is not None:
+            query = query.where(BlockedSlot.facility_id == facility_id)
+        return list(
+            self.db.scalars(
+                query.order_by(
+                    BlockedSlot.start_time, BlockedSlot.facility_id, BlockedSlot.id
+                )
+            )
+        )
+
     def find_closure_overlapping(
         self, facility_id: int, start: datetime, end: datetime
     ) -> BlockedSlot | None:
