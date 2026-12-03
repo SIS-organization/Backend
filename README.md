@@ -347,7 +347,7 @@ Reguli:
 Neimplementat încă: restituirea cotei (cota lunară nu există încă), informarea organizatorului (este un text, nu un cont)
 și oferirea intervalelor eliberate listei de așteptare (pe un interval blocat nu se poate intra pe listă).
 
-### Închidere de mentenanță (KAN-56, KAN-57, KAN-58)
+### Închidere de mentenanță (KAN-56, KAN-57, KAN-58, KAN-78)
 
 Doar administratori.
 
@@ -355,7 +355,9 @@ Doar administratori.
 |---|---|
 | `POST /admin/incidents/preview` | impactul blocării, **fără să modifice nimic** (KAN-56) |
 | `POST /admin/incidents` | aplică blocarea (201, `Location`), atomic (KAN-57) |
+| `GET /admin/incidents?status=&facilityId=&from=&to=&page=&pageSize=` | lista blocărilor din zilele cerute (KAN-78) |
 | `GET /admin/incidents/{id}` | detaliile (`Incident`: facilitate, tip, stare, contoare, autor) |
+| `GET /admin/incidents/{id}/log` | istoricul intervenției, în ordine cronologică (KAN-78) |
 | `POST /admin/incidents/{id}/reopen` | deblocare anticipată, după confirmarea siguranței (KAN-58) |
 
 #### Previzualizarea (KAN-56)
@@ -408,6 +410,15 @@ incidentului (`affectedBookings`, `quotasRefunded`, `notifiedUsers` = persoane d
 
 Starea afișată: o blocare `active` a cărei perioadă s-a încheiat apare ca `closed`.
 
+#### Lista și istoricul (KAN-78)
+
+- `GET /admin/incidents` – blocările care închid facilitatea măcar o parte din zilele `from`–`to` (ora locală;
+  implicit azi, iar `to` implicit = `from`; `to` înaintea lui `from` → `400`), în ordinea începerii, cu paginare
+  (`pageSize` max. 100). O blocare redeschisă anticipat contează doar până la ora redeschiderii. Filtre opționale:
+  `status` (`active`, `reopened_early`, `closed` – starea afișată) și `facilityId`.
+- `GET /admin/incidents/{id}/log` – intrările din jurnal legate de blocare (`AuditLogEntry`), de la cea mai veche:
+  rezervările anulate, cotele restituite, notificările, blocarea și deblocarea anticipată. Incident inexistent → `404`.
+
 #### Deblocarea anticipată (KAN-58)
 
 `POST /admin/incidents/{id}/reopen` cu `{ "reopenFrom": "...", "safetyConfirmed": true }`:
@@ -429,8 +440,7 @@ redeschiderea chiar de la începutul blocării).
 
 Neimplementat încă: trimiterea pe SMS / e-mail / push și coada de reîncercare (`/admin/notification-deliveries`);
 canalele alese se salvează pe incident, iar `pendingNotifications` este 0. Cota lunară nu există încă: restituirea
-înseamnă că rezervarea anulată nu se mai socotește. Lista `GET /admin/incidents` și jurnalul unui incident
-(`GET /admin/incidents/{id}/log`) urmează.
+înseamnă că rezervarea anulată nu se mai socotește.
 
 ### Jurnal de acțiuni (KAN-59)
 

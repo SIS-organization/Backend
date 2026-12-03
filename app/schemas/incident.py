@@ -11,7 +11,7 @@ from pydantic import Field, StringConstraints, field_serializer
 
 from app.core.time import to_api
 from app.models.enums import IncidentStatus, IncidentType, UserRole
-from app.schemas.common import CamelModel
+from app.schemas.common import CamelModel, PageMeta
 
 # Canalele de notificare (Swagger: Channel).
 Channel = Literal["push", "email", "sms", "in_app"]
@@ -120,3 +120,7 @@ class IncidentOut(CamelModel):
     @field_serializer("start_time", "end_time", "reopened_at", "created_at")
     def _with_offset(self, value: datetime | None) -> str | None:
         return to_api(value).isoformat() if value is not None else None
+
+
+class IncidentPage(PageMeta):
+    items: list[IncidentOut]

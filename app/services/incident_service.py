@@ -1,5 +1,5 @@
-"""Închiderile de mentenanță: previzualizarea (KAN-56), blocarea (KAN-57) și
-deblocarea anticipată (KAN-58).
+"""Închiderile de mentenanță: previzualizarea (KAN-56), blocarea (KAN-57),
+deblocarea anticipată (KAN-58), lista și istoricul fiecăreia (KAN-78).
 
 Fluxul **Închidere de Mentenanță**: administratorul vede întâi impactul, fără ca
 nimic să fie modificat („Ciornă – nicio acțiune aplicată”), apoi confirmă.
@@ -38,12 +38,17 @@ import base64
 import hashlib
 import hmac
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.exceptions import (
+    AppError,
+    ConflictError,
+    NotFoundError,
+    UnprocessableError,
+)
 from app.core.security import derive_key
 from app.core.time import now_local, to_local_naive
 from app.models import (
@@ -62,11 +67,13 @@ from app.models import (
     UserRole,
 )
 from app.models.enums import CancellationSource
+from app.repositories.audit_log_repository import AuditLogRepository
 from app.repositories.blocked_slot_repository import BlockedSlotRepository
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.facility_repository import FacilityRepository
-from app.repositories.incident_repository import IncidentRepository
+from app.repositories.incident_repository import IncidentFilters, IncidentRepository
 from app.repositories.waitlist_repository import WaitlistRepository
+from app.schemas.audit_log import AuditLogEntryOut
 from app.schemas.incident import (
     AffectedBookingImpact,
     IncidentAuthor,
@@ -176,6 +183,44 @@ class IncidentService:
         if incident is None:
             raise NotFoundError(f"Incidentul {incident_id} nu există.")
         return incident
+
+    def list_page(
+        self,
+        *,
+        date_from: date | None,
+        date_to: date | None,
+        status: IncidentStatus | None,
+        facility_id: int | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Incident], int]:
+        """Blocările din zilele cerute (implicit azi; `to` implicit = `from`)."""
+        now = now_local()
+        first = date_from or now.date()
+        last = date_to or first
+        if last < first:
+            raise AppError(
+                "Data `to` nu poate fi înaintea datei `from`.", code="VALIDATION_ERROR"
+            )
+        return self.incidents.list_page(
+            IncidentFilters(
+                date_from=first,
+                date_to=last,
+                now=now,
+                status=status,
+                facility_id=facility_id,
+            ),
+            page,
+            page_size,
+        )
+
+    def log(self, incident_id: int) -> list[AuditLogEntryOut]:
+        """Istoricul intervenției: blocarea, anulările, notificările, redeschiderea."""
+        self.get(incident_id)  # 404 dacă incidentul nu există
+        return [
+            AuditService.present(entry)
+            for entry in AuditLogRepository(self.db).list_for_incident(incident_id)
+        ]
 
     @staticmethod
     def status_of(incident: Incident) -> IncidentStatus:

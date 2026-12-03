@@ -45,6 +45,17 @@ class AuditLogRepository:
         query = self._ordered(self._filtered(filters)).limit(limit)
         return list(self.db.scalars(query).all())
 
+    def list_for_incident(self, incident_id: int) -> list[AuditLogEntry]:
+        """Istoricul unei închideri de mentenanță, în ordine cronologică."""
+        return list(
+            self.db.scalars(
+                select(AuditLogEntry)
+                .options(joinedload(AuditLogEntry.actor))
+                .where(AuditLogEntry.incident_id == incident_id)
+                .order_by(AuditLogEntry.occurred_at, AuditLogEntry.id)
+            ).all()
+        )
+
     @staticmethod
     def _filtered(filters: AuditFilters) -> Select:
         query = select(AuditLogEntry)

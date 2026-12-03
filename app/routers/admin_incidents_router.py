@@ -1,21 +1,65 @@
-"""`/admin/incidents` – închiderile de mentenanță (KAN-56, KAN-57, KAN-58).
+"""`/admin/incidents` – închiderile de mentenanță (KAN-56, KAN-57, KAN-58, KAN-78).
 
 Routerul este inclus în `admin_router.router`, deci moștenește garda
 `require_admin` (401 fără autentificare, 403 pentru ne-administratori).
 """
 
-from fastapi import APIRouter, Response, status
+import math
+from datetime import date
+from typing import Annotated
 
+from fastapi import APIRouter, Query, Response, status
+
+from app.models import IncidentStatus
 from app.routers.dependencies import CurrentUser, DbSession
+from app.schemas.audit_log import AuditLogEntryOut
 from app.schemas.incident import (
     IncidentCreate,
     IncidentOut,
+    IncidentPage,
     IncidentPreviewOut,
     IncidentReopen,
 )
 from app.services.incident_service import IncidentService
 
 router = APIRouter(prefix="/incidents", tags=["Admin – Mentenanță"])
+
+
+@router.get(
+    "",
+    response_model=IncidentPage,
+    summary="Lista incidentelor / închiderilor de mentenanță",
+    description=(
+        "Blocările care închid facilitatea măcar o parte din zilele `from`–`to` "
+        "(implicit azi; `to` implicit = `from`), în ordinea începerii. Starea "
+        "`closed` = blocare activă a cărei perioadă s-a încheiat."
+    ),
+)
+def list_incidents(
+    db: DbSession,
+    incident_status: Annotated[IncidentStatus | None, Query(alias="status")] = None,
+    facility_id: Annotated[int | None, Query(alias="facilityId", ge=1)] = None,
+    date_from: Annotated[date | None, Query(alias="from")] = None,
+    date_to: Annotated[date | None, Query(alias="to")] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100, alias="pageSize")] = 20,
+) -> IncidentPage:
+    service = IncidentService(db)
+    items, total = service.list_page(
+        date_from=date_from,
+        date_to=date_to,
+        status=incident_status,
+        facility_id=facility_id,
+        page=page,
+        page_size=page_size,
+    )
+    return IncidentPage(
+        items=[service.present(i) for i in items],
+        page=page,
+        page_size=page_size,
+        total_items=total,
+        total_pages=math.ceil(total / page_size),
+    )
 
 
 @router.post(
@@ -82,3 +126,16 @@ def reopen_incident(
 ) -> IncidentOut:
     service = IncidentService(db)
     return service.present(service.reopen(admin, incident_id, body))
+
+
+@router.get(
+    "/{incident_id}/log",
+    response_model=list[AuditLogEntryOut],
+    summary="Jurnalul incidentului",
+    description=(
+        "Istoricul intervenției, în ordine cronologică: blocarea, rezervările "
+        "anulate, cotele restituite, notificările și deblocarea anticipată."
+    ),
+)
+def incident_log(incident_id: int, db: DbSession) -> list[AuditLogEntryOut]:
+    return IncidentService(db).log(incident_id)
