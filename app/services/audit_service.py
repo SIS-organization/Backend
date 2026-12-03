@@ -127,9 +127,17 @@ class AuditService:
         )
 
     def booking_cancelled(
-        self, booking: Booking, code: str, actor: User
+        self,
+        booking: Booking,
+        code: str,
+        actor: User,
+        *,
+        incident_id: int | None = None,
     ) -> AuditLogEntry:
-        """O rezervare anulată; `actor` poate fi titularul sau un administrator."""
+        """O rezervare anulată; `actor` poate fi titularul sau un administrator.
+
+        `incident_id`: închiderea de mentenanță care a anulat-o (KAN-57).
+        """
         description = describe_slot(
             booking.facility.name, booking.start_time, booking.end_time
         )
@@ -144,6 +152,7 @@ class AuditService:
             reference=code,
             target_user_id=booking.user_id,
             facility_id=booking.facility_id,
+            incident_id=incident_id,
         )
 
     # ---------- citire ----------

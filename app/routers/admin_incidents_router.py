@@ -1,13 +1,13 @@
-"""KAN-56: `/admin/incidents` – închiderile de mentenanță.
+"""`/admin/incidents` – închiderile de mentenanță (KAN-56, KAN-57).
 
 Routerul este inclus în `admin_router.router`, deci moștenește garda
 `require_admin` (401 fără autentificare, 403 pentru ne-administratori).
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response, status
 
-from app.routers.dependencies import DbSession
-from app.schemas.incident import IncidentCreate, IncidentPreviewOut
+from app.routers.dependencies import CurrentUser, DbSession
+from app.schemas.incident import IncidentCreate, IncidentOut, IncidentPreviewOut
 from app.services.incident_service import IncidentService
 
 router = APIRouter(prefix="/incidents", tags=["Admin – Mentenanță"])
@@ -27,3 +27,34 @@ router = APIRouter(prefix="/incidents", tags=["Admin – Mentenanță"])
 def preview_incident(body: IncidentCreate, db: DbSession) -> IncidentPreviewOut:
     """Doar citire: nu se scrie nimic în baza de date și nici în jurnal."""
     return IncidentService(db).preview(body)
+
+
+@router.post(
+    "",
+    response_model=IncidentOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Blochează o facilitate (Închidere de mentenanță)",
+    description=(
+        "Necesită `confirmed=true` (altfel 422 CONFIRMATION_REQUIRED). Operațiunea "
+        "este **atomică**: reverifică suprapunerile, blochează facilitatea pe "
+        "perioadă, anulează doar rezervările suprapuse (restituie cotele "
+        "studenților), creează notificările și scrie în jurnal – totul sau nimic. "
+        "Cu `impactToken` din previzualizare, un impact schimbat între timp dă "
+        "409 IMPACT_CHANGED_REVIEW_REQUIRED."
+    ),
+)
+def create_incident(
+    body: IncidentCreate, response: Response, admin: CurrentUser, db: DbSession
+) -> IncidentOut:
+    service = IncidentService(db)
+    incident = service.create(admin, body)
+    response.headers["Location"] = f"/v1/admin/incidents/{incident.id}"
+    return service.present(incident)
+
+
+@router.get(
+    "/{incident_id}", response_model=IncidentOut, summary="Detaliile unui incident"
+)
+def get_incident(incident_id: int, db: DbSession) -> IncidentOut:
+    service = IncidentService(db)
+    return service.present(service.get(incident_id))

@@ -1,8 +1,16 @@
-"""KAN-56: închiderile de mentenanță – previzualizarea impactului.
+"""Închiderile de mentenanță: previzualizarea (KAN-56) și blocarea (KAN-57).
 
-Pasul „Impact înainte de confirmare” din fluxul **Închidere de Mentenanță**:
-administratorul vede ce ar face blocarea, fără ca nimic să fie modificat
-(„Ciornă – nicio acțiune aplicată”). Blocarea efectivă vine în KAN-57.
+Fluxul **Închidere de Mentenanță**: administratorul vede întâi impactul, fără ca
+nimic să fie modificat („Ciornă – nicio acțiune aplicată”), apoi confirmă.
+Blocarea este **atomică** (totul se aplică sau nimic, într-o singură tranzacție):
+1. reverifică suprapunerile, cu facilitatea blocată (SELECT … FOR UPDATE);
+2. marchează facilitatea indisponibilă pe perioadă (un `BlockedSlot` cu
+   `incident_id`, deci rezervările și lista de așteptare o ocolesc automat);
+3. anulează doar rezervările suprapuse care nu s-au terminat și restituie cotele
+   studenților; locurile eliberate NU se oferă listei de așteptare;
+4. creează notificările: titularilor rezervărilor anulate și celor care așteaptă
+   un interval din perioadă (doar informare);
+5. scrie totul în jurnal (KAN-59), cu administratorul ca autor.
 
 Reguli (aceleași ca în frontend):
 - facilitatea există (altfel 404);
@@ -15,9 +23,9 @@ Reguli (aceleași ca în frontend):
   studenților li se restituie cota lunară;
 - persoanele de pe lista de așteptare pentru interval primesc doar o informare.
 
-`impactToken` este amprenta impactului (HMAC peste facilitate, interval și
-rezervările afectate). Trimisă înapoi la blocare, arată dacă între timp s-a
-schimbat ceva (o rezervare nouă sau anulată) și cere o nouă revizuire.
+`impactToken` este amprenta impactului: „<nr. rezervări>.<HMAC>”, HMAC peste
+facilitate, interval și rezervările afectate. Trimisă înapoi la blocare, arată
+dacă între timp s-a schimbat ceva (409 IMPACT_CHANGED_REVIEW_REQUIRED).
 """
 
 import base64
@@ -31,16 +39,36 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.security import derive_key
 from app.core.time import now_local, to_local_naive
-from app.models import Booking, Facility, Incident, UserRole
+from app.models import (
+    AuditEventType,
+    BlockedSlot,
+    BlockReason,
+    Booking,
+    BookingStatus,
+    Facility,
+    Incident,
+    IncidentStatus,
+    IncidentType,
+    Notification,
+    NotificationCategory,
+    User,
+    UserRole,
+)
+from app.models.enums import CancellationSource
 from app.repositories.blocked_slot_repository import BlockedSlotRepository
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.facility_repository import FacilityRepository
+from app.repositories.incident_repository import IncidentRepository
 from app.repositories.waitlist_repository import WaitlistRepository
 from app.schemas.incident import (
     AffectedBookingImpact,
+    IncidentAuthor,
     IncidentCreate,
+    IncidentFacility,
+    IncidentOut,
     IncidentPreviewOut,
 )
+from app.services.audit_service import AuditService, describe_slot
 from app.services.booking_service import BookingService
 
 # O blocare durează cel mult o săptămână; pentru mai mult se face alta, ulterior.
@@ -48,6 +76,28 @@ MAX_BLOCK = timedelta(days=7)
 
 # Scopul cheii pentru amprenta impactului (cheie separată de cele ale JWT).
 IMPACT_TOKEN_PURPOSE = "incident_impact"
+
+# Motivul intervalului blocat: toate sunt „mentenanță” pentru calendar și rezervări
+# (409 FACILITY_UNDER_MAINTENANCE), dar păstrăm felul lucrării.
+_BLOCK_REASON = {
+    IncidentType.URGENT_CLEANING: BlockReason.CLEANING,
+    IncidentType.SCHEDULED_CLEANING: BlockReason.CLEANING,
+    IncidentType.REPAIR: BlockReason.REPAIR,
+    IncidentType.EQUIPMENT_FAILURE: BlockReason.REPAIR,
+    IncidentType.MAINTENANCE: BlockReason.MAINTENANCE,
+}
+
+# Problemele neprevăzute ajung la utilizatori ca alerte urgente.
+_URGENT_TYPES = {IncidentType.URGENT_CLEANING, IncidentType.EQUIPMENT_FAILURE}
+
+# Titlul închiderii, după tip (în jurnal și în notificări).
+INCIDENT_TITLE = {
+    IncidentType.URGENT_CLEANING: "Igienizare urgentă",
+    IncidentType.SCHEDULED_CLEANING: "Igienizare programată",
+    IncidentType.REPAIR: "Reparație",
+    IncidentType.EQUIPMENT_FAILURE: "Defecțiune echipament",
+    IncidentType.MAINTENANCE: "Mentenanță",
+}
 
 
 @dataclass(frozen=True)
@@ -58,7 +108,13 @@ class Impact:
     start: datetime
     end: datetime
     bookings: list[Booking]
-    waitlist_informed: int
+    waiting_user_ids: list[int]  # cei de pe lista de așteptare (doar informați)
+
+    @property
+    def token(self) -> str:
+        return impact_token(
+            self.facility.id, self.start, self.end, [b.id for b in self.bookings]
+        )
 
 
 def refunds_quota(booking: Booking) -> bool:
@@ -70,7 +126,11 @@ def impact_token(
     facility_id: int, start: datetime, end: datetime, ids: list[int]
 ) -> str:
     """Amprenta impactului: aceeași doar dacă facilitatea, intervalul și
-    rezervările afectate sunt aceleași. Semnată, ca să nu poată fi fabricată."""
+    rezervările afectate sunt aceleași. Semnată, ca să nu poată fi fabricată.
+
+    Numărul de rezervări stă în clar în față (și este acoperit de semnătură), ca
+    eroarea de la blocare să poată spune câte erau la previzualizare.
+    """
     message = "|".join(
         [
             str(facility_id),
@@ -82,7 +142,13 @@ def impact_token(
     digest = hmac.new(
         derive_key(IMPACT_TOKEN_PURPOSE), message.encode(), hashlib.sha256
     ).digest()
-    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    return f"{len(ids)}." + base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def affected_in_token(token: str) -> int | None:
+    """Câte rezervări erau afectate la previzualizare (None dacă nu se poate citi)."""
+    count, _, _ = token.partition(".")
+    return int(count) if count.isdigit() and len(count) <= 6 else None
 
 
 class IncidentService:
@@ -92,6 +158,39 @@ class IncidentService:
         self.bookings = BookingRepository(db)
         self.blocked_slots = BlockedSlotRepository(db)
         self.waitlist = WaitlistRepository(db)
+        self.incidents = IncidentRepository(db)
+        self.audit = AuditService(db)
+
+    # ---------- citire ----------
+    def get(self, incident_id: int) -> Incident:
+        incident = self.incidents.get(incident_id)
+        if incident is None:
+            raise NotFoundError(f"Incidentul {incident_id} nu există.")
+        return incident
+
+    def present(self, incident: Incident) -> IncidentOut:
+        """Incidentul în forma din API (facilitatea și autorul cu nume)."""
+        facility = self.db.get(Facility, incident.facility_id)
+        author = self.db.get(User, incident.created_by_user_id)
+        return IncidentOut(
+            id=incident.id,
+            code=incident.code,
+            facility=IncidentFacility(id=facility.id, name=facility.name),
+            type=incident.type,
+            status=incident.status,
+            public_reason=incident.public_reason,
+            start_time=incident.start_time,
+            end_time=incident.end_time,
+            reopened_at=incident.reopened_at,
+            affected_bookings=incident.affected_bookings,
+            quotas_refunded=incident.quotas_refunded,
+            notified_users=incident.notified_users,
+            pending_notifications=0,
+            created_by=IncidentAuthor(
+                id=author.id, name=f"{author.first_name} {author.last_name}"
+            ),
+            created_at=incident.created_at,
+        )
 
     # ---------- previzualizare (KAN-56) ----------
     def preview(self, body: IncidentCreate) -> IncidentPreviewOut:
@@ -117,15 +216,221 @@ class IncidentService:
             affected_bookings=affected,
             affected_count=len(affected),
             quota_refunds=sum(1 for a in affected if a.quota_will_be_refunded),
-            waitlist_informed=impact.waitlist_informed,
+            waitlist_informed=len(impact.waiting_user_ids),
             channels=list(dict.fromkeys(body.notify_channels)),
-            impact_token=impact_token(
-                impact.facility.id,
-                impact.start,
-                impact.end,
-                [b.id for b in impact.bookings],
-            ),
+            impact_token=impact.token,
         )
+
+    # ---------- blocare (KAN-57) ----------
+    def create(self, admin: User, body: IncidentCreate) -> Incident:
+        """Aplică blocarea: totul într-o tranzacție, cu un singur commit la final.
+
+        Orice eroare (inclusiv la jurnal sau la notificări) anulează tot: nu rămâne
+        o facilitate blocată fără rezervările anulate sau invers.
+        """
+        self._interval(body)  # întâi intervalul, apoi confirmarea (ca în frontend)
+        if not body.confirmed:
+            raise UnprocessableError(
+                "Blocarea trebuie confirmată explicit (confirmed: true), după "
+                "verificarea intervalului și a rezervărilor afectate.",
+                code="CONFIRMATION_REQUIRED",
+            )
+        impact = self._impact(body, lock=True)
+        self._ensure_same_impact(body.impact_token, impact)
+
+        facility = impact.facility
+        channels = list(dict.fromkeys(body.notify_channels))
+        incident = self.incidents.add(
+            Incident(
+                facility_id=facility.id,
+                type=body.type,
+                status=IncidentStatus.ACTIVE,
+                public_reason=body.public_reason,
+                internal_note=body.internal_note or None,
+                start_time=impact.start,
+                end_time=impact.end,
+                notify_channels=channels,
+                created_by_user_id=admin.id,
+            )
+        )
+        self.blocked_slots.add(
+            BlockedSlot(
+                facility_id=facility.id,
+                created_by_user_id=admin.id,
+                start_time=impact.start,
+                end_time=impact.end,
+                reason=_BLOCK_REASON[body.type],
+                description=body.public_reason,
+                incident_id=incident.id,
+            )
+        )
+        refunds = self._cancel_bookings(impact.bookings, incident, facility, admin)
+        notified = self._notify(impact, incident, facility)
+
+        incident.affected_bookings = len(impact.bookings)
+        incident.quotas_refunded = refunds
+        incident.notified_users = len(notified)
+        self.audit.record(
+            AuditEventType.MAINTENANCE_CLOSURE,
+            "Blocare aplicată",
+            actor_id=admin.id,
+            description=(
+                f"{INCIDENT_TITLE[body.type]} · "
+                f"{describe_slot(facility.name, impact.start, impact.end)} · "
+                f"{body.public_reason}"
+            ),
+            result=self._summary(len(impact.bookings), refunds, len(notified)),
+            reference=incident.code,
+            facility_id=facility.id,
+            incident_id=incident.id,
+        )
+        self.db.commit()
+        return incident
+
+    @staticmethod
+    def _ensure_same_impact(token: str | None, impact: Impact) -> None:
+        """Impactul retrimis (`impactToken`) trebuie să fie cel de acum.
+
+        Fără token se aplică impactul curent (clientul a confirmat după o
+        previzualizare proaspătă); comparația este în timp constant.
+        """
+        if token is None or hmac.compare_digest(token.encode(), impact.token.encode()):
+            return
+        current = len(impact.bookings)
+        previous = affected_in_token(token)
+        extensions = {"currentAffected": current}
+        if previous is not None:
+            extensions["previousAffected"] = previous
+        raise ConflictError(
+            "Impactul s-a modificat de la previzualizare (rezervări noi sau anulate). "
+            "Revizuiește lista actualizată și confirmă din nou.",
+            code="IMPACT_CHANGED_REVIEW_REQUIRED",
+            extensions=extensions,
+        )
+
+    def _cancel_bookings(
+        self,
+        bookings: list[Booking],
+        incident: Incident,
+        facility: Facility,
+        admin: User,
+    ) -> int:
+        """Anulează rezervările afectate; întoarce câte cote s-au restituit.
+
+        Cota lunară se calculează din rezervările neanulate, deci anularea o
+        restituie; o înregistrăm explicit în jurnal pentru fiecare student.
+        Locul eliberat nu se oferă listei de așteptare: intervalul este blocat.
+        """
+        refunds = 0
+        title = INCIDENT_TITLE[incident.type]
+        category = (
+            NotificationCategory.INCIDENT_URGENT
+            if incident.type in _URGENT_TYPES
+            else NotificationCategory.MAINTENANCE
+        )
+        reason = incident.public_reason.rstrip(".")
+        for booking in bookings:
+            code = BookingService.code(booking)
+            refunded = refunds_quota(booking)
+            booking.status = BookingStatus.CANCELLED
+            booking.cancelled_by = CancellationSource.MAINTENANCE
+            booking.cancel_reason = incident.public_reason
+            quota_note = " Cota folosită ți-a fost restituită." if refunded else ""
+            self.db.add(
+                Notification(
+                    user_id=booking.user_id,
+                    category=category,
+                    title=f"Rezervarea {code} a fost anulată",
+                    body=(
+                        f"{facility.name}, {booking.start_time:%d.%m.%Y, %H:%M}–"
+                        f"{booking.end_time:%H:%M}: {title.lower()}. Motiv: "
+                        f"{reason}.{quota_note} Poți alege alt interval din calendar."
+                    ),
+                    booking_id=booking.id,
+                    incident_id=incident.id,
+                )
+            )
+            self.audit.booking_cancelled(
+                booking, code, actor=admin, incident_id=incident.id
+            )
+            if refunded:
+                refunds += 1
+                self.audit.record(
+                    AuditEventType.QUOTA_REFUNDED,
+                    "Cotă restituită",
+                    actor_id=admin.id,
+                    description=f"{code} · anulată din cauza mentenanței",
+                    result="Restituită",
+                    reference=code,
+                    target_user_id=booking.user_id,
+                    facility_id=facility.id,
+                    incident_id=incident.id,
+                )
+        self.db.flush()
+        return refunds
+
+    def _notify(
+        self, impact: Impact, incident: Incident, facility: Facility
+    ) -> set[int]:
+        """Notificarea în aplicație pentru cei de pe lista de așteptare, plus câte
+        o intrare în jurnal pentru fiecare persoană notificată. Întoarce cine a
+        fost notificat (titularii rezervărilor anulate și cei care așteaptă)."""
+        period = describe_slot(facility.name, impact.start, impact.end)
+        holders = {b.user_id for b in impact.bookings}
+        for user_id in impact.waiting_user_ids:
+            if user_id in holders:
+                continue  # a primit deja notificarea despre rezervarea anulată
+            self.db.add(
+                Notification(
+                    user_id=user_id,
+                    category=NotificationCategory.MAINTENANCE,
+                    title=f"{facility.name}: închidere temporară",
+                    body=(
+                        f"{period}. Motiv: {incident.public_reason.rstrip('.')}. "
+                        "Intervalele pe care le aștepți din această perioadă nu vor "
+                        "fi disponibile."
+                    ),
+                    incident_id=incident.id,
+                )
+            )
+        notified = holders | set(impact.waiting_user_ids)
+        channels = ", ".join(incident.notify_channels) or "doar în aplicație"
+        for user_id in sorted(notified):
+            self.audit.record(
+                AuditEventType.NOTIFICATION_SENT,
+                "Notificare despre închiderea de mentenanță",
+                actor_id=None,
+                description=f"{incident.code} · canale: {channels}",
+                result="Trimisă în aplicație",
+                reference=incident.code,
+                target_user_id=user_id,
+                facility_id=facility.id,
+                incident_id=incident.id,
+            )
+        self.db.flush()
+        return notified
+
+    @staticmethod
+    def _summary(cancelled: int, refunds: int, notified: int) -> str:
+        """„Activă · 2 rezervări anulate · 1 cotă restituită · 3 notificați”."""
+        parts = ["Activă"]
+        if cancelled:
+            parts.append(
+                "1 rezervare anulată"
+                if cancelled == 1
+                else f"{cancelled} rezervări anulate"
+            )
+        if refunds:
+            parts.append(
+                "1 cotă restituită" if refunds == 1 else f"{refunds} cote restituite"
+            )
+        if notified:
+            parts.append(
+                "1 persoană notificată"
+                if notified == 1
+                else f"{notified} persoane notificate"
+            )
+        return " · ".join(parts)
 
     # ---------- reguli comune (folosite și la blocare, KAN-57) ----------
     def _impact(self, body: IncidentCreate, *, lock: bool) -> Impact:
@@ -162,13 +467,13 @@ class IncidentService:
             facility.id, max(start, now), end
         )
         bookings.sort(key=lambda b: (b.start_time, b.id))
-        waiting = self.waitlist.count_waiting_users(facility.id, max(start, now), end)
+        waiting = self.waitlist.waiting_user_ids(facility.id, max(start, now), end)
         return Impact(
             facility=facility,
             start=start,
             end=end,
             bookings=bookings,
-            waitlist_informed=waiting,
+            waiting_user_ids=waiting,
         )
 
     @staticmethod

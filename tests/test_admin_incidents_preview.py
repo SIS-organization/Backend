@@ -224,7 +224,15 @@ def test_impact_token_is_signed(client, db):
     token = preview(client)["impactToken"]
     start, end = datetime(2030, 1, 8, 8), datetime(2030, 1, 8, 14)
     assert token == impact_token(TEREN, start, end, [])
-    assert len(token) == 43  # SHA-256, base64url fără „=”
+    count, _, signature = token.partition(".")
+    assert count == "0"  # câte rezervări sunt afectate
+    assert len(signature) == 43  # SHA-256, base64url fără „=”
+
+
+def test_impact_token_starts_with_the_affected_count(client, db):
+    make_booking(db, ANDREI, TEREN, datetime(2030, 1, 8, 9))
+    make_booking(db, DARIA, TEREN, datetime(2030, 1, 8, 10))
+    assert preview(client)["impactToken"].startswith("2.")
 
 
 # ---------- nu modifică nimic ----------

@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, field_serializer
 
 from app.core.time import to_api
-from app.models.enums import IncidentType, UserRole
+from app.models.enums import IncidentStatus, IncidentType, UserRole
 from app.schemas.common import CamelModel
 
 # Canalele de notificare (Swagger: Channel).
@@ -36,6 +36,9 @@ class IncidentCreate(CamelModel):
     )
     # Obligatoriu `true` la blocare (KAN-57); ignorat la previzualizare.
     confirmed: bool = False
+    # Extensie: `impactToken` din previzualizare, retrimis la blocare. Dacă impactul
+    # s-a schimbat între timp, blocarea este refuzată (409) și cere o nouă revizuire.
+    impact_token: str | None = Field(default=None, max_length=100)
 
 
 class AffectedBookingImpact(CamelModel):
@@ -73,3 +76,38 @@ class IncidentPreviewOut(CamelModel):
     @field_serializer("start_time", "end_time")
     def _with_offset(self, value: datetime) -> str:
         return to_api(value).isoformat()
+
+
+class IncidentFacility(CamelModel):
+    id: int
+    name: str
+
+
+class IncidentAuthor(CamelModel):
+    id: int
+    name: str
+
+
+class IncidentOut(CamelModel):
+    """Un incident (Swagger: Incident)."""
+
+    id: int
+    code: str  # ex. „INC-204”
+    facility: IncidentFacility
+    type: IncidentType
+    status: IncidentStatus
+    public_reason: str
+    start_time: datetime
+    end_time: datetime
+    reopened_at: datetime | None
+    affected_bookings: int
+    quotas_refunded: int
+    notified_users: int
+    # Alerte în coada de reîncercare (livrarea pe SMS / e-mail / push nu există încă).
+    pending_notifications: int
+    created_by: IncidentAuthor
+    created_at: datetime
+
+    @field_serializer("start_time", "end_time", "reopened_at", "created_at")
+    def _with_offset(self, value: datetime | None) -> str | None:
+        return to_api(value).isoformat() if value is not None else None

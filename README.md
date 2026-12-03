@@ -347,9 +347,19 @@ Reguli:
 Neimplementat încă: restituirea cotei (cota lunară nu există încă), informarea organizatorului (este un text, nu un cont)
 și oferirea intervalelor eliberate listei de așteptare (pe un interval blocat nu se poate intra pe listă).
 
-### Închidere de mentenanță – previzualizarea impactului (KAN-56)
+### Închidere de mentenanță (KAN-56, KAN-57)
 
-Doar administratori. `POST /admin/incidents/preview` primește același corp ca blocarea (`IncidentCreate`:
+Doar administratori.
+
+| Endpoint | Ce face |
+|---|---|
+| `POST /admin/incidents/preview` | impactul blocării, **fără să modifice nimic** (KAN-56) |
+| `POST /admin/incidents` | aplică blocarea (201, `Location`), atomic (KAN-57) |
+| `GET /admin/incidents/{id}` | detaliile (`Incident`: facilitate, tip, stare, contoare, autor) |
+
+#### Previzualizarea (KAN-56)
+
+`POST /admin/incidents/preview` primește același corp ca blocarea (`IncidentCreate`:
 `facilityId`, `type`, `startTime`, `endTime`, `publicReason` 5–300 caractere, opțional `internalNote` ≤ 500,
 `notifyChannels` din `push` / `email` / `sms` / `in_app`, implicit `["sms","push","email"]`; `confirmed` este ignorat)
 și răspunde cu impactul, **fără să modifice nimic** (nicio rezervare, blocare, notificare sau intrare în jurnal):
@@ -360,7 +370,7 @@ Doar administratori. `POST /admin/incidents/preview` primește același corp ca 
 | `affectedCount`, `quotaRefunds` | câte rezervări se anulează și câtor studenți li se restituie cota (doar studenții au cotă inclusă) |
 | `waitlistInformed` | câte persoane (distincte) așteaptă un interval din perioadă: primesc doar o informare, nu o ofertă |
 | `durationHours`, `channels` | durata și canalele (fără duplicate) |
-| `impactToken` | amprenta impactului (HMAC-SHA256 cu o cheie a serverului peste facilitate, interval și rezervările afectate) |
+| `impactToken` | amprenta impactului: `<nr. rezervări afectate>.<HMAC-SHA256>`, cu o cheie a serverului, peste facilitate, interval și rezervările afectate |
 
 Reguli:
 
@@ -370,8 +380,35 @@ Reguli:
   și peste mai multe zile;
 - facilitatea este deja închisă pentru mentenanță în acel interval → `409 INCIDENT_OVERLAP` (cu codul `INC-…` în
   `detail`). O activitate USV nu oprește blocarea;
-- `impactToken` se retrimite la blocare (KAN-57): dacă între timp a apărut sau s-a anulat o rezervare, amprenta
-  diferă și blocarea cere o nouă revizuire (`409`). Fără cheia serverului amprenta nu poate fi fabricată.
+- fără cheia serverului amprenta nu poate fi fabricată.
+
+#### Blocarea (KAN-57)
+
+`POST /admin/incidents` primește același corp, cu `confirmed: true` (altfel `422 CONFIRMATION_REQUIRED`) și, opțional,
+`impactToken` din previzualizare (extensie: dacă între timp a apărut sau s-a anulat o rezervare, răspunsul este
+`409 IMPACT_CHANGED_REVIEW_REQUIRED` cu `extensions.previousAffected` și `currentAffected`). Aceleași reguli ca la
+previzualizare (`404`, `422 INVALID_TIME_RANGE`, `409 INCIDENT_OVERLAP`), apoi, **într-o singură tranzacție**:
+
+1. facilitatea este blocată (`SELECT … FOR UPDATE`) cât timp se reverifică impactul, ca o rezervare simultană să nu
+   se strecoare;
+2. se creează incidentul (`status = active`, nota internă și canalele) și un rând în `blocked_slots` cu `incident_id`
+   (motiv `cleaning` / `repair` / `maintenance`, după tip, iar descrierea este motivul public): intervalul nu mai
+   poate fi rezervat (`409 FACILITY_UNDER_MAINTENANCE`) și apare ca `maintenance` în calendar;
+3. rezervările suprapuse care nu s-au terminat sunt anulate (`cancelledBy = maintenance`, motivul public în
+   `cancelReason`); studenților li se restituie cota. Locurile eliberate **nu** se oferă listei de așteptare;
+4. notificări în aplicație: câte una pentru fiecare rezervare anulată (categoria `incident_urgent` pentru
+   `urgent_cleaning` și `equipment_failure`, altfel `maintenance`) și câte una, de informare, pentru fiecare persoană
+   care așteaptă un interval din perioadă (intrarea ei rămâne pe listă);
+5. jurnal: `booking_cancelled` și `quota_refunded` (studenți) pentru fiecare rezervare, `notification_sent` pentru
+   fiecare persoană notificată și `maintenance_closure` (autor: administratorul), toate cu `incident_id`.
+
+Orice eroare anulează tot (nu rămâne o facilitate blocată fără rezervările anulate sau invers). Contoarele
+incidentului (`affectedBookings`, `quotasRefunded`, `notifiedUsers` = persoane distincte) se salvează la blocare.
+
+Neimplementat încă: trimiterea pe SMS / e-mail / push și coada de reîncercare (`/admin/notification-deliveries`);
+canalele alese se salvează pe incident, iar `pendingNotifications` este 0. Cota lunară nu există încă: restituirea
+înseamnă că rezervarea anulată nu se mai socotește. Lista `GET /admin/incidents`, jurnalul unui incident și
+deblocarea anticipată (KAN-58) urmează.
 
 ### Jurnal de acțiuni (KAN-59)
 
@@ -392,6 +429,8 @@ Ce se înregistrează acum:
 | rezervare din lista de așteptare (acceptarea ofertei) | `reservation_confirmed` (+ `booking_cancelled` pentru cea mutată) | titularul |
 | anulare (`POST /bookings/{id}/cancel`) | `booking_cancelled` | titularul sau **administratorul** care a anulat |
 | oferta din lista de așteptare | `notification_sent` | sistemul |
+| închidere de mentenanță (`POST /admin/incidents`) | `maintenance_closure`, `booking_cancelled`, `quota_refunded` | administratorul |
+| notificările închiderii | `notification_sent` | sistemul |
 
 Garanții:
 
@@ -419,8 +458,8 @@ Format RFC 7807 (`application/problem+json`) cu câmpul `code`:
 | 401 | `UNAUTHORIZED` |
 | 403 | `FORBIDDEN` |
 | 404 | `NOT_FOUND` |
-| 409 | `INCIDENT_OVERLAP`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
-| 422 | `INVALID_RECURRENCE`, `ACTIVITY_ALREADY_STARTED`, `INVALID_TIME_RANGE`, `OUTSIDE_OPENING_HOURS`, `SLOT_IN_THE_PAST`, `CANCELLATION_WINDOW_EXPIRED`, `MODIFICATION_WINDOW_EXPIRED` |
+| 409 | `INCIDENT_OVERLAP`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
+| 422 | `CONFIRMATION_REQUIRED`, `INVALID_RECURRENCE`, `ACTIVITY_ALREADY_STARTED`, `INVALID_TIME_RANGE`, `OUTSIDE_OPENING_HOURS`, `SLOT_IN_THE_PAST`, `CANCELLATION_WINDOW_EXPIRED`, `MODIFICATION_WINDOW_EXPIRED` |
 
 ## Structura
 
