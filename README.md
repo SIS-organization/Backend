@@ -312,6 +312,41 @@ erDiagram
     }
 ```
 
+### Activități ale universității (KAN-55)
+
+Doar administratori. O activitate (curs `course` / eveniment `event`) are **prioritate absolută**: fiecare apariție
+este un rând în `blocked_slots` (cu `activity_id`), deci intervalul **nu mai poate fi rezervat**
+(`409 SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`) și nici nu se poate intra pe lista de așteptare pentru el.
+
+| Endpoint | Ce face |
+|---|---|
+| `GET /admin/activities` | lista (filtre `from`, `to`, `facilityId`, `type`, paginare) – activitățile cu apariții în perioadă |
+| `POST /admin/activities/preview` | rezervările afectate și suprapunerile, **fără să modifice nimic**; `?activityId=` (extensie) la editare, ca activitatea să nu se suprapună cu ea însăși |
+| `POST /admin/activities` | publică (201, `Location`) |
+| `GET /admin/activities/{id}` | detaliile |
+| `PUT /admin/activities/{id}` | editează (aceleași reguli ca la creare) |
+| `DELETE /admin/activities/{id}?scope=` | eliberează **doar aparițiile viitoare**: `this_occurrence` (următoarea) sau `this_and_following` / `series` (toate); 204 |
+
+Reguli:
+
+- intervalul este în aceeași zi, la ore fixe, în programul bazei (08:00–21:00) și nu a început → altfel `422 INVALID_TIME_RANGE`;
+- repetarea `weekly` cere `until` (cel puțin ziua primei apariții, cel mult 26 de săptămâni) → altfel `422 INVALID_RECURRENCE`;
+  aparițiile sunt în aceeași zi a săptămânii, până la `until` inclusiv;
+- suprapunere cu altă activitate sau cu o blocare de mentenanță → `409 ACTIVITY_OVERLAPS_ACTIVITY` (nu se poate forța);
+- rezervări active suprapuse → `409 ACTIVITY_CONFLICTS_WITH_BOOKINGS` cu `extensions.affectedBookings`; retrimis cu
+  `resolveConflicts=true`, rezervările sunt anulate (`cancelledBy = university_activity`, motivul în `cancelReason`) și
+  fiecare titular primește o notificare în aplicație (categoria `university_activity`). Rezervările trecute nu se ating;
+- o activitate **începută** își poate schimba doar detaliile și ora de sfârșit (facilitatea, prima apariție și repetarea
+  rămân → altfel `422 ACTIVITY_ALREADY_STARTED`); o activitate anulată nu se mai editează (`409 ACTIVITY_CANCELLED`);
+- la anulare, apariția în desfășurare rămâne; fără apariții viitoare → `409 ACTIVITY_ALREADY_ENDED`. Când nu mai rămâne
+  nicio apariție viitoare, activitatea devine `cancelled`. O apariție anulată individual rămâne anulată și după o editare;
+- facilitatea este blocată (`SELECT … FOR UPDATE`) pe durata verificării, ca o rezervare simultană să nu se strecoare;
+- jurnal (KAN-59): `activity_created`, `activity_updated`, `activity_cancelled`, plus `booking_cancelled` și
+  `notification_sent` pentru fiecare rezervare anulată – totul în aceeași tranzacție.
+
+Neimplementat încă: restituirea cotei (cota lunară nu există încă), informarea organizatorului (este un text, nu un cont)
+și oferirea intervalelor eliberate listei de așteptare (pe un interval blocat nu se poate intra pe listă).
+
 ### Jurnal de acțiuni (KAN-59)
 
 Fiecare acțiune se salvează cu **cine** (`actor`: id, nume, rol; `null` = sistemul), **ce** (`type`, `title`,
@@ -358,8 +393,8 @@ Format RFC 7807 (`application/problem+json`) cu câmpul `code`:
 | 401 | `UNAUTHORIZED` |
 | 403 | `FORBIDDEN` |
 | 404 | `NOT_FOUND` |
-| 409 | `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
-| 422 | `INVALID_TIME_RANGE`, `OUTSIDE_OPENING_HOURS`, `SLOT_IN_THE_PAST`, `CANCELLATION_WINDOW_EXPIRED`, `MODIFICATION_WINDOW_EXPIRED` |
+| 409 | `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
+| 422 | `INVALID_RECURRENCE`, `ACTIVITY_ALREADY_STARTED`, `INVALID_TIME_RANGE`, `OUTSIDE_OPENING_HOURS`, `SLOT_IN_THE_PAST`, `CANCELLATION_WINDOW_EXPIRED`, `MODIFICATION_WINDOW_EXPIRED` |
 
 ## Structura
 

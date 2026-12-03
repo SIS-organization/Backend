@@ -39,3 +39,23 @@ class BlockedSlotRepository:
             )
             .limit(1)
         ).first()
+
+    def add(self, slot: BlockedSlot) -> BlockedSlot:
+        self.db.add(slot)
+        self.db.flush()
+        return slot
+
+    def list_for_activity(self, activity_id: int) -> list[BlockedSlot]:
+        """Aparițiile unei activități (KAN-55), în ordine cronologică."""
+        return list(
+            self.db.scalars(
+                select(BlockedSlot)
+                .where(BlockedSlot.activity_id == activity_id)
+                .order_by(BlockedSlot.start_time)
+            )
+        )
+
+    def delete(self, slot: BlockedSlot) -> None:
+        """Eliberează intervalul (de exemplu o apariție anulată a unei activități)."""
+        self.db.delete(slot)
+        self.db.flush()
