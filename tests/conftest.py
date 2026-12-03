@@ -71,11 +71,16 @@ def database_schema():
 
 @pytest.fixture(autouse=True)
 def clean_bookings():
-    """Fiecare test pornește fără rezervări sau blocări, cu facilitățile active."""
+    """Fiecare test pornește fără rezervări, blocări, activități, incidente sau
+    intrări în jurnal, cu facilitățile active.
+
+    TRUNCATE nu declanșează triggerul care protejează jurnalul (acela e pe rând).
+    """
     with SessionLocal() as db:
         db.execute(
             text(
-                "TRUNCATE notifications, waitlist_entries, bookings, blocked_slots "
+                "TRUNCATE audit_log, notifications, waitlist_entries, bookings, "
+                "blocked_slots, incidents, university_activities "
                 "RESTART IDENTITY CASCADE"
             )
         )

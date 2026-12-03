@@ -76,6 +76,63 @@ class BlockReason(str, enum.Enum):
     OTHER = "other"
 
 
+class ActivityType(str, enum.Enum):
+    """Tipul unei activități a universității (Swagger: ActivityType)."""
+
+    COURSE = "course"
+    EVENT = "event"
+
+
+class ActivityStatus(str, enum.Enum):
+    """Starea unei activități: publicată (blochează intervalele) sau anulată."""
+
+    PUBLISHED = "published"
+    CANCELLED = "cancelled"
+
+
+class RecurrenceFrequency(str, enum.Enum):
+    """Cât de des se repetă o activitate (Swagger: Recurrence.frequency)."""
+
+    NONE = "none"  # o singură dată
+    WEEKLY = "weekly"  # săptămânal, până la `recurrence_until`
+
+
+class IncidentType(str, enum.Enum):
+    """Tipul unei închideri de mentenanță (Swagger: IncidentType)."""
+
+    URGENT_CLEANING = "urgent_cleaning"
+    SCHEDULED_CLEANING = "scheduled_cleaning"
+    REPAIR = "repair"
+    EQUIPMENT_FAILURE = "equipment_failure"
+    MAINTENANCE = "maintenance"
+
+
+class IncidentStatus(str, enum.Enum):
+    """Starea unui incident (Swagger: IncidentStatus)."""
+
+    ACTIVE = "active"  # facilitatea este blocată pe perioadă
+    REOPENED_EARLY = "reopened_early"  # deblocare anticipată (KAN-58)
+    CLOSED = "closed"  # perioada s-a încheiat
+
+
+class AuditEventType(str, enum.Enum):
+    """Tipul unei intrări din jurnalul de acțiuni (Swagger: AuditEventType)."""
+
+    MAINTENANCE_CLOSURE = "maintenance_closure"
+    BOOKING_CANCELLED = "booking_cancelled"
+    QUOTA_REFUNDED = "quota_refunded"
+    NOTIFICATION_SENT = "notification_sent"
+    NOTIFICATION_FAILED = "notification_failed"
+    NOTIFICATION_RETRIED = "notification_retried"
+    RESERVATION_CONFIRMED = "reservation_confirmed"
+    ACTIVITY_CREATED = "activity_created"
+    ACTIVITY_UPDATED = "activity_updated"
+    ACTIVITY_CANCELLED = "activity_cancelled"
+    FACILITY_REOPENED = "facility_reopened"
+    USER_ACCESS_CHANGED = "user_access_changed"
+    USER_PROFILE_VIEWED = "user_profile_viewed"
+
+
 def pg_enum(enum_class: type[enum.Enum], name: str) -> SAEnum:
     """Leagă o clasă Enum de tipul enumerat existent în PostgreSQL.
 

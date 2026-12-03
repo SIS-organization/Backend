@@ -1,22 +1,35 @@
 """Importăm toate modelele, ca SQLAlchemy să le cunoască."""
 
+from app.models.audit_log import AuditLogEntry
 from app.models.blocked_slot import BlockedSlot
 from app.models.booking import Booking
 from app.models.enums import (
+    ActivityStatus,
+    ActivityType,
+    AuditEventType,
     BlockReason,
     BookingStatus,
     CancellationSource,
     FacilityType,
+    IncidentStatus,
+    IncidentType,
     NotificationCategory,
+    RecurrenceFrequency,
     UserRole,
     WaitlistStatus,
 )
 from app.models.facility import Facility
+from app.models.incident import Incident
 from app.models.notification import Notification
+from app.models.university_activity import UniversityActivity
 from app.models.user import User
 from app.models.waitlist_entry import WaitlistEntry
 
 __all__ = [
+    "ActivityStatus",
+    "ActivityType",
+    "AuditEventType",
+    "AuditLogEntry",
     "BlockReason",
     "BlockedSlot",
     "Booking",
@@ -24,8 +37,13 @@ __all__ = [
     "CancellationSource",
     "Facility",
     "FacilityType",
+    "Incident",
+    "IncidentStatus",
+    "IncidentType",
     "Notification",
     "NotificationCategory",
+    "RecurrenceFrequency",
+    "UniversityActivity",
     "User",
     "UserRole",
     "WaitlistEntry",

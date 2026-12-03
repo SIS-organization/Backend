@@ -19,8 +19,8 @@ Aplicația de bază cu **operații CRUD pentru entitatea `Booking`**.
 2. **Baza de date** — în pgAdmin creează baza `db_campus_sports`, apoi în *Query Tool* rulează,
    pe rând, `database/schema.sql` și `database/seed.sql`.
    Dacă ai deja baza creată și vrei să păstrezi datele, rulează doar scripturile din
-   `database/migrations/` (de exemplu `2026-11-19_booking_cancellation.sql`, care adaugă
-   motivul și autorul anulării).
+   `database/migrations/`, în ordinea datei din nume (de exemplu `2026-11-19_booking_cancellation.sql`,
+   care adaugă motivul și autorul anulării, sau `2026-12-03_admin_tables.sql`, cu tabelele pentru administrare).
 3. **Configurare** — copiază `.env.example` ca `.env`, pune parola ta de PostgreSQL și
    o cheie secretă pentru JWT (**obligatorie**, minim 32 de caractere; fără ea aplicația nu pornește):
    ```
@@ -156,6 +156,161 @@ Fiecare cerere trece prin `get_current_user` (`app/routers/dependencies.py`), ca
    Fără ofertă activă → `409 NO_ACTIVE_OFFER`.
 
 Bază de date existentă: rulează `database/migrations/2026-11-20_waitlist.sql`.
+
+### Baza de date și tabelele pentru administrare (KAN-13)
+
+Tabelele noi pentru Epic 9 (administrare). Endpoint-urile care le folosesc vin în KAN-55…KAN-59.
+
+| Tabel | Ce păstrează | Reguli în baza de date |
+|---|---|---|
+| `university_activities` | cursurile și evenimentele USV (nume, tip `course`/`event`, organizator, mesaj în calendar, repetare `none`/`weekly` până la `recurrence_until`, `published`/`cancelled`) | interval valid; nume ≥ 3 caractere; `weekly` cere ultima zi (cel puțin ziua primei apariții), `none` nu o are; `cancelled` ⇔ `cancelled_at` completat |
+| `incidents` | închiderile de mentenanță (tip, motiv public ≤ 300, notă internă ≤ 500, perioadă, canale de notificare, contoarele salvate la confirmare, deblocarea anticipată) | interval valid; motiv public ≥ 5 caractere; canale doar `push`/`email`/`sms`/`in_app`; contoare ≥ 0 și cote restituite ≤ rezervări afectate; `reopened_early` ⇔ `reopened_at`, `reopened_from`, `reopened_by_user_id` completate, iar `reopened_from` e în interiorul perioadei |
+| `audit_log` | jurnalul de acțiuni: cine (`actor_user_id`, NULL = sistemul), ce (`type`, `title`, `description`, `result`, `reference`) și când (`occurred_at`), plus legături opționale la cont vizat, facilitate, incident, activitate | **se poate doar adăuga**: un trigger refuză `UPDATE` și `DELETE` |
+
+Legături noi în tabelele existente:
+
+- `blocked_slots.activity_id` / `blocked_slots.incident_id`: de unde vine blocarea (cel mult una). Fiecare apariție
+  a unei activități și fiecare închidere este un rând în `blocked_slots`, deci calendarul public le blochează
+  automat, fără cod nou.
+- `notifications.incident_id`: notificarea trimisă la o închidere (Swagger: `related.incidentId`).
+
+Codurile afișate („ACT-122”, „INC-204”) se calculează din `id` (`UniversityActivity.code`, `Incident.code`).
+
+Bază de date existentă: rulează `database/migrations/2026-12-03_admin_tables.sql` (după `2026-11-20_waitlist.sql`).
+Scriptul poate fi rulat de mai multe ori și produce aceeași structură ca `schema.sql`.
+
+Diagrama ERD (GitHub o afișează ca imagine):
+
+```mermaid
+erDiagram
+    users ||--o{ bookings : "rezervă"
+    facilities ||--o{ bookings : "are"
+    bookings |o--o{ bookings : "replaced_booking_id"
+    users ||--o{ blocked_slots : "creează"
+    facilities ||--o{ blocked_slots : "are"
+    university_activities |o--o{ blocked_slots : "apariții"
+    incidents |o--o{ blocked_slots : "blocare"
+    facilities ||--o{ university_activities : "găzduiește"
+    users ||--o{ university_activities : "creează"
+    facilities ||--o{ incidents : "este închisă prin"
+    users ||--o{ incidents : "creează / redeschide"
+    users ||--o{ waitlist_entries : "așteaptă"
+    facilities ||--o{ waitlist_entries : "pentru"
+    bookings |o--o{ waitlist_entries : "replace_booking_id"
+    users ||--o{ notifications : "primește"
+    bookings |o--o{ notifications : "despre"
+    waitlist_entries |o--o{ notifications : "despre"
+    incidents |o--o{ notifications : "despre"
+    users |o--o{ audit_log : "autor / cont vizat"
+    facilities |o--o{ audit_log : "despre"
+    incidents |o--o{ audit_log : "despre"
+    university_activities |o--o{ audit_log : "despre"
+
+    users {
+        int id PK
+        varchar email UK
+        varchar first_name
+        varchar last_name
+        user_role role
+    }
+    facilities {
+        int id PK
+        varchar name
+        facility_type type
+        int capacity
+        varchar location
+        bool is_active
+    }
+    bookings {
+        int id PK
+        int user_id FK
+        int facility_id FK
+        timestamp start_time
+        timestamp end_time
+        booking_status status
+        cancellation_source cancelled_by
+        varchar cancel_reason
+        int replaced_booking_id FK
+    }
+    blocked_slots {
+        int id PK
+        int facility_id FK
+        int created_by_user_id FK
+        timestamp start_time
+        timestamp end_time
+        block_reason reason
+        int activity_id FK "nou"
+        int incident_id FK "nou"
+    }
+    university_activities {
+        int id PK "nou"
+        varchar name
+        activity_type type
+        int facility_id FK
+        varchar organizer
+        timestamp start_time
+        timestamp end_time
+        recurrence_frequency recurrence
+        date recurrence_until
+        varchar calendar_message
+        activity_status status
+        int created_by_user_id FK
+        timestamp cancelled_at
+    }
+    incidents {
+        int id PK "nou"
+        int facility_id FK
+        incident_type type
+        incident_status status
+        varchar public_reason
+        varchar internal_note
+        timestamp start_time
+        timestamp end_time
+        varchar_array notify_channels
+        int affected_bookings
+        int quotas_refunded
+        int notified_users
+        int created_by_user_id FK
+        timestamp reopened_at
+        timestamp reopened_from
+        int reopened_by_user_id FK
+    }
+    waitlist_entries {
+        int id PK
+        int user_id FK
+        int facility_id FK
+        timestamp start_time
+        timestamp end_time
+        waitlist_status status
+        int replace_booking_id FK
+        timestamp offer_expires_at
+    }
+    notifications {
+        int id PK
+        int user_id FK
+        notification_category category
+        varchar title
+        text body
+        int booking_id FK
+        int waitlist_entry_id FK
+        int incident_id FK "nou"
+        timestamp read_at
+    }
+    audit_log {
+        bigint id PK "nou"
+        timestamp occurred_at
+        audit_event_type type
+        varchar title
+        varchar description
+        varchar result
+        varchar reference
+        int actor_user_id FK
+        int target_user_id FK
+        int facility_id FK
+        int incident_id FK
+        int activity_id FK
+    }
+```
 
 ### Reguli de rezervare
 

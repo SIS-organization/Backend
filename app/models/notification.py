@@ -26,4 +26,5 @@ class Notification(TimestampMixin, Base):
     waitlist_entry_id: Mapped[int | None] = mapped_column(
         ForeignKey("waitlist_entries.id")
     )
+    incident_id: Mapped[int | None] = mapped_column(ForeignKey("incidents.id"))
     read_at: Mapped[datetime | None] = mapped_column(DateTime)
