@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # Cât timp are utilizatorul să răspundă la oferta din lista de așteptare
     # (cel mult până la începutul intervalului).
     waitlist_offer_ttl_minutes: int = 30
+    # Rezervările incluse lunar pentru studenți (afișate de administrare; KAN-33
+    # le va impune la creare).
+    monthly_included_bookings: int = 4
 
     # Autentificare (JWT). Cheia vine DOAR din .env, nu are valoare implicită:
     # fără ea aplicația nu pornește, ca să nu rulăm vreodată cu o cheie cunoscută.

@@ -56,6 +56,17 @@ class AuditLogRepository:
             ).all()
         )
 
+    def list_for_reference(self, reference: str) -> list[AuditLogEntry]:
+        """Istoricul unui obiect după codul lui (ex. o rezervare), cronologic."""
+        return list(
+            self.db.scalars(
+                select(AuditLogEntry)
+                .options(joinedload(AuditLogEntry.actor))
+                .where(AuditLogEntry.reference == reference)
+                .order_by(AuditLogEntry.occurred_at, AuditLogEntry.id)
+            ).all()
+        )
+
     @staticmethod
     def _filtered(filters: AuditFilters) -> Select:
         query = select(AuditLogEntry)

@@ -181,7 +181,7 @@ def test_valid_token_identifies_the_user(client, user_id, role):
 ADMIN_PATHS = [
     "/v1/admin",
     "/v1/admin/",
-    "/v1/admin/bookings",
+    "/v1/admin/nu-exista",
     "/v1/admin/users/5/block",
     "/v1/admin/inexistent/adanc/imbricat",
 ]
@@ -209,7 +209,7 @@ def test_admin_for_non_administrators_is_403(client, method, path, user_id):
 @pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize("path", ADMIN_PATHS)
 def test_administrator_passes_the_guard(client, method, path):
-    """Garda lasă administratorul să treacă; nu există încă endpoint-uri admin."""
+    """Garda lasă administratorul să treacă; pe o cale inexistentă primește 404."""
     response = client.request(method, path, headers=headers(ADMIN))
     assert response.status_code == 404
     assert response.json()["code"] == "NOT_FOUND"

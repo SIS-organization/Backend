@@ -1,12 +1,14 @@
 """Acces la tabela `bookings` (doar interogări SQL, fără reguli de business)."""
 
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from enum import Enum
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Booking, BookingStatus
+from app.core.search import like_pattern, searchable
+from app.models import Booking, BookingStatus, User
 from app.models.enums import CancellationSource
 
 
@@ -16,6 +18,33 @@ class BookingScope(str, Enum):
     UPCOMING = "upcoming"
     HISTORY = "history"
     ALL = "all"
+
+
+class AdminBookingTab(str, Enum):
+    """Filele paginii „Rezervări” a administratorului."""
+
+    UPCOMING = "upcoming"  # active care nu s-au terminat
+    HISTORY = "history"  # încheiate (nu și anulate)
+    CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True)
+class AdminBookingFilters:
+    """Filtrele din `GET /admin/bookings` (toate opționale, în afară de `now`)."""
+
+    now: datetime
+    q: str | None = None  # nume sau cod (ex. USV-0108-12)
+    facility_id: int | None = None
+    user_id: int | None = None
+    date_from: date | None = None  # ziua începerii, ora locală
+    date_to: date | None = None
+
+
+def booking_code_sql():
+    """Codul rezervării calculat în SQL, ca în `BookingService.code` (USV-MMDD-id)."""
+    return func.concat(
+        "USV-", func.to_char(Booking.start_time, "MMDD"), "-", Booking.id
+    )
 
 
 class BookingRepository:
@@ -32,6 +61,109 @@ class BookingRepository:
             select(Booking)
             .options(joinedload(Booking.facility), joinedload(Booking.user))
             .where(Booking.id == booking_id)
+        )
+
+    def get_for_update(self, booking_id: int) -> Booking | None:
+        """Rezervarea, blocată până la commit (două anulări simultane se așteaptă)."""
+        return self.db.scalar(
+            select(Booking)
+            .options(joinedload(Booking.facility), joinedload(Booking.user))
+            .where(Booking.id == booking_id)
+            .with_for_update(of=Booking)
+        )
+
+    # ---------- lista administratorului (KAN-80) ----------
+    def list_admin(
+        self,
+        tab: AdminBookingTab,
+        filters: AdminBookingFilters,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Booking], int]:
+        """O pagină dintr-o filă. Returnează (elemente, total)."""
+        query = self._admin_query(tab, filters)
+        total = self.db.scalar(select(func.count()).select_from(query.subquery()))
+        items = self.db.scalars(
+            self._admin_order(query, tab)
+            .options(joinedload(Booking.facility), joinedload(Booking.user))
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        ).unique()
+        return list(items), total or 0
+
+    def list_admin_all(
+        self, tab: AdminBookingTab, filters: AdminBookingFilters, limit: int
+    ) -> list[Booking]:
+        """Toată fila (pentru export), cel mult `limit` rânduri."""
+        query = self._admin_order(self._admin_query(tab, filters), tab)
+        return list(
+            self.db.scalars(
+                query.options(
+                    joinedload(Booking.facility), joinedload(Booking.user)
+                ).limit(limit)
+            ).unique()
+        )
+
+    def count_admin(self, tab: AdminBookingTab, filters: AdminBookingFilters) -> int:
+        query = self._admin_query(tab, filters)
+        return self.db.scalar(select(func.count()).select_from(query.subquery())) or 0
+
+    @staticmethod
+    def _admin_query(tab: AdminBookingTab, f: AdminBookingFilters) -> Select:
+        running = (Booking.status == BookingStatus.CONFIRMED) & (
+            Booking.end_time > f.now
+        )
+        query = select(Booking)
+        if tab is AdminBookingTab.UPCOMING:
+            query = query.where(running)
+        elif tab is AdminBookingTab.HISTORY:
+            query = query.where(Booking.status != BookingStatus.CANCELLED, ~running)
+        else:
+            query = query.where(Booking.status == BookingStatus.CANCELLED)
+
+        if f.facility_id is not None:
+            query = query.where(Booking.facility_id == f.facility_id)
+        if f.user_id is not None:
+            query = query.where(Booking.user_id == f.user_id)
+        if f.date_from is not None:
+            query = query.where(
+                Booking.start_time >= datetime.combine(f.date_from, time.min)
+            )
+        if f.date_to is not None:
+            next_day = datetime.combine(f.date_to + timedelta(days=1), time.min)
+            query = query.where(Booking.start_time < next_day)
+        if f.q:
+            pattern = like_pattern(f.q)
+            name = searchable(func.concat(User.first_name, " ", User.last_name))
+            query = query.join(User, User.id == Booking.user_id).where(
+                name.like(pattern, escape="\\")
+                | searchable(booking_code_sql()).like(pattern, escape="\\")
+            )
+        return query
+
+    @staticmethod
+    def _admin_order(query: Select, tab: AdminBookingTab) -> Select:
+        """Viitoare: cele mai apropiate întâi; istoric: cele mai recente întâi;
+        anulate: cele mai recent anulate întâi (`updated_at` = momentul anulării)."""
+        if tab is AdminBookingTab.UPCOMING:
+            return query.order_by(Booking.start_time, Booking.id)
+        if tab is AdminBookingTab.HISTORY:
+            return query.order_by(Booking.start_time.desc(), Booking.id.desc())
+        return query.order_by(Booking.updated_at.desc(), Booking.id.desc())
+
+    def count_user_month(self, user_id: int, month_start: datetime) -> int:
+        """Rezervările neanulate ale utilizatorului care încep în luna dată."""
+        next_month = (month_start + timedelta(days=32)).replace(day=1)
+        return (
+            self.db.scalar(
+                select(func.count()).where(
+                    Booking.user_id == user_id,
+                    Booking.status != BookingStatus.CANCELLED,
+                    Booking.start_time >= month_start,
+                    Booking.start_time < next_month,
+                )
+            )
+            or 0
         )
 
     def list_for_user(

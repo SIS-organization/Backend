@@ -1,14 +1,27 @@
 """Acces la tabela `waitlist_entries` (doar interogări SQL, fără reguli de business)."""
 
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import WaitlistEntry, WaitlistStatus
+from app.core.search import like_pattern, searchable
+from app.models import User, WaitlistEntry, WaitlistStatus
 
 # Intrările care încă așteaptă (sunt „pe listă").
 OPEN_STATUSES = (WaitlistStatus.ACTIVE, WaitlistStatus.OFFERED)
+
+
+@dataclass(frozen=True)
+class AdminWaitlistFilters:
+    """Filtrele din `GET /admin/waitlist` (toate opționale)."""
+
+    q: str | None = None  # numele persoanei
+    facility_id: int | None = None
+    user_id: int | None = None
+    date_from: date | None = None  # ziua intervalului așteptat, ora locală
+    date_to: date | None = None
 
 
 class WaitlistRepository:
@@ -153,3 +166,47 @@ class WaitlistRepository:
                 .order_by(WaitlistEntry.user_id)
             )
         )
+
+    # ---------- vederea administratorului (KAN-80) ----------
+    def list_admin(
+        self, filters: AdminWaitlistFilters, page: int, page_size: int
+    ) -> tuple[list[WaitlistEntry], int]:
+        """Cei care încă așteaptă, în ordinea intervalului și a înscrierii."""
+        query = self._admin_query(filters)
+        total = self.db.scalar(select(func.count()).select_from(query.subquery()))
+        items = self.db.scalars(
+            query.options(
+                joinedload(WaitlistEntry.facility), joinedload(WaitlistEntry.user)
+            )
+            .order_by(
+                WaitlistEntry.start_time, WaitlistEntry.facility_id, WaitlistEntry.id
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        ).unique()
+        return list(items), total or 0
+
+    def count_admin(self, filters: AdminWaitlistFilters) -> int:
+        query = self._admin_query(filters)
+        return self.db.scalar(select(func.count()).select_from(query.subquery())) or 0
+
+    @staticmethod
+    def _admin_query(f: AdminWaitlistFilters) -> Select:
+        query = select(WaitlistEntry).where(WaitlistEntry.status.in_(OPEN_STATUSES))
+        if f.facility_id is not None:
+            query = query.where(WaitlistEntry.facility_id == f.facility_id)
+        if f.user_id is not None:
+            query = query.where(WaitlistEntry.user_id == f.user_id)
+        if f.date_from is not None:
+            query = query.where(
+                WaitlistEntry.start_time >= datetime.combine(f.date_from, time.min)
+            )
+        if f.date_to is not None:
+            next_day = datetime.combine(f.date_to + timedelta(days=1), time.min)
+            query = query.where(WaitlistEntry.start_time < next_day)
+        if f.q:
+            name = searchable(func.concat(User.first_name, " ", User.last_name))
+            query = query.join(User, User.id == WaitlistEntry.user_id).where(
+                name.like(like_pattern(f.q), escape="\\")
+            )
+        return query

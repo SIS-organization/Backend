@@ -6,12 +6,11 @@ fi scrisă, acțiunea este anulată. Astfel jurnalul nu poate rămâne în urmă
 Tabela acceptă doar adăugări (un trigger din DB refuză UPDATE și DELETE).
 """
 
-import csv
-import io
 from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.csv_export import csv_bytes
 from app.core.time import now_local, to_api
 from app.models import AuditEventType, AuditLogEntry, Booking, User
 from app.models.enums import CancellationSource
@@ -53,11 +52,6 @@ def _clip(value: str | None, limit: int) -> str | None:
         return None
     value = value.strip()
     return value if len(value) <= limit else value[: limit - 1] + "…"
-
-
-def _safe_cell(value: str) -> str:
-    """Celulă CSV fără formule: Excel ar executa un text care începe cu = + - @."""
-    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
 
 def describe_slot(facility_name: str, start: datetime, end: datetime) -> str:
@@ -187,33 +181,31 @@ class AuditService:
 
     def export_csv(self, filters: AuditFilters) -> bytes:
         """Jurnalul ca CSV pentru Excel: UTF-8 cu BOM, separator „;”, fără formule."""
-        buffer = io.StringIO()
-        writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
-        writer.writerow(
-            [
-                "Data și ora",
-                "Tip",
-                "Acțiune",
-                "Detalii",
-                "Rezultat",
-                "Referință",
-                "Autor",
-                "Rol autor",
-                "Facilitate (id)",
-            ]
-        )
+        header = [
+            "Data și ora",
+            "Tip",
+            "Acțiune",
+            "Detalii",
+            "Rezultat",
+            "Referință",
+            "Autor",
+            "Rol autor",
+            "Facilitate (id)",
+        ]
+        rows = []
         for entry in self.entries.list_all(filters, EXPORT_LIMIT):
             actor = entry.actor
-            row = [
-                to_api(entry.occurred_at).isoformat(timespec="seconds"),
-                _TYPE_LABELS[entry.type],
-                entry.title,
-                entry.description or "",
-                entry.result or "",
-                entry.reference or "",
-                f"{actor.first_name} {actor.last_name}" if actor else "Sistem",
-                actor.role.value if actor else "",
-                str(entry.facility_id) if entry.facility_id else "",
-            ]
-            writer.writerow([_safe_cell(cell) for cell in row])
-        return ("﻿" + buffer.getvalue()).encode("utf-8")
+            rows.append(
+                [
+                    to_api(entry.occurred_at).isoformat(timespec="seconds"),
+                    _TYPE_LABELS[entry.type],
+                    entry.title,
+                    entry.description or "",
+                    entry.result or "",
+                    entry.reference or "",
+                    f"{actor.first_name} {actor.last_name}" if actor else "Sistem",
+                    actor.role.value if actor else "",
+                    str(entry.facility_id) if entry.facility_id else "",
+                ]
+            )
+        return csv_bytes(header, rows)

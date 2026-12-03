@@ -16,6 +16,7 @@ from app.core.exceptions import NotFoundError
 from app.routers import (
     admin_activities_router,
     admin_audit_router,
+    admin_bookings_router,
     admin_incidents_router,
     admin_schedule_router,
 )
@@ -30,6 +31,8 @@ router.include_router(admin_activities_router.router)  # KAN-55: /admin/activiti
 router.include_router(admin_audit_router.router)  # KAN-59: /admin/audit-log
 router.include_router(admin_incidents_router.router)  # KAN-56…58: /admin/incidents
 router.include_router(admin_schedule_router.router)  # KAN-79: /admin/schedule
+# KAN-80: /admin/bookings, /admin/waitlist
+router.include_router(admin_bookings_router.router)
 
 fallback_router = APIRouter(
     prefix="/admin", dependencies=[Depends(require_admin)], include_in_schema=False

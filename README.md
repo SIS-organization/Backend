@@ -347,6 +347,31 @@ Reguli:
 Neimplementat încă: restituirea cotei (cota lunară nu există încă), informarea organizatorului (este un text, nu un cont)
 și oferirea intervalelor eliberate listei de așteptare (pe un interval blocat nu se poate intra pe listă).
 
+### Rezervările campusului și lista de așteptare (KAN-80)
+
+Doar administratori.
+
+| Endpoint | Ce face |
+|---|---|
+| `GET /admin/bookings?tab=&q=&facilityId=&userId=&from=&to=&page=&pageSize=` | filele `upcoming` (active, neîncheiate – cele mai apropiate întâi), `history` (încheiate – cele mai recente întâi), `cancelled` (cele mai recent anulate întâi); `counts` = contoarele filelor și al listei de așteptare, cu aceleași filtre |
+| `GET /admin/bookings/export?tab=&facilityId=&from=&to=&format=csv` | fila ca CSV pentru Excel (cel mult 10 000 de rânduri, `Cache-Control: no-store`); `format=xlsx` nu este implementat încă (400) |
+| `GET /admin/bookings/{id}` | rezervarea + `history` (intrările din jurnal cu codul ei, cronologic), `userQuota` (cota lunară a titularului), `usesIncludedQuota`, `quotaRefunded` |
+| `POST /admin/bookings/{id}/cancel` | anulare administrativă, `{ "reason": "..." }` (3–300 de caractere) → `CancelResult` |
+| `GET /admin/waitlist?q=&facilityId=&from=&to=&page=&pageSize=` | cei care încă așteaptă (`active`, `offered`), în ordinea intervalului și a înscrierii, cu `position` |
+
+- `q` caută în numele titularului și în cod (ex. `USV-0108-12` sau doar `0108`), fără să țină cont de litere mari
+  sau diacritice („stefan” găsește „Ștefan”); `%` și `_` sunt text obișnuit, nu tipare. `from` / `to` = ziua
+  începerii (ora locală); `to` înaintea lui `from` → `400`.
+- O rezervare confirmată care s-a încheiat apare ca `completed` (Finalizată).
+- Cota lunară (`Quota`): studenții au `MONTHLY_INCLUDED_BOOKINGS` (implicit 4) rezervări incluse, cadrele didactice
+  nelimitat (`priority = true`), publicul extern fără cotă inclusă; se socotesc rezervările neanulate din luna
+  rezervării. Aici doar se afișează – impunerea la creare este KAN-33.
+- Anularea administrativă: rezervarea trebuie să fie activă și neîncheiată (una în desfășurare se poate anula) →
+  altfel `409 BOOKING_NOT_ACTIVE`; regula „cu 2 ore înainte” nu se aplică. Într-o singură tranzacție: rezervarea
+  devine `cancelled` (`cancelledBy = administrator`, motivul în `cancelReason`), titularul primește o notificare
+  (`cancellation`) cu motivul, cota studenților se restituie, locul se oferă listei de așteptare, iar jurnalul
+  primește `booking_cancelled` (autor: administratorul), `quota_refunded` (studenți) și `notification_sent`.
+
 ### Orarul universitar al zilei (KAN-79)
 
 Doar administratori. `GET /admin/schedule?date=YYYY-MM-DD&facilityId=` (`date` obligatoriu) – doar citire:
@@ -479,6 +504,7 @@ Ce se înregistrează acum:
 | oferta din lista de așteptare | `notification_sent` | sistemul |
 | închidere de mentenanță (`POST /admin/incidents`) | `maintenance_closure`, `booking_cancelled`, `quota_refunded` | administratorul |
 | notificările închiderii | `notification_sent` | sistemul |
+| anulare administrativă (`POST /admin/bookings/{id}/cancel`) | `booking_cancelled`, `quota_refunded` | administratorul |
 | deblocare anticipată (`POST /admin/incidents/{id}/reopen`) | `facility_reopened` | administratorul |
 | notificările redeschiderii | `notification_sent` | sistemul |
 
@@ -508,7 +534,7 @@ Format RFC 7807 (`application/problem+json`) cu câmpul `code`:
 | 401 | `UNAUTHORIZED` |
 | 403 | `FORBIDDEN` |
 | 404 | `NOT_FOUND` |
-| 409 | `INCIDENT_OVERLAP`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
+| 409 | `BOOKING_NOT_ACTIVE`, `INCIDENT_OVERLAP`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
 | 422 | `CONFIRMATION_REQUIRED`, `SAFETY_CONFIRMATION_REQUIRED`, `INVALID_RECURRENCE`, `ACTIVITY_ALREADY_STARTED`, `INVALID_TIME_RANGE`, `OUTSIDE_OPENING_HOURS`, `SLOT_IN_THE_PAST`, `CANCELLATION_WINDOW_EXPIRED`, `MODIFICATION_WINDOW_EXPIRED` |
 
 ## Structura
