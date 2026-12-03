@@ -40,6 +40,25 @@ class BlockedSlotRepository:
             .limit(1)
         ).first()
 
+    def find_closure_overlapping(
+        self, facility_id: int, start: datetime, end: datetime
+    ) -> BlockedSlot | None:
+        """Prima blocare de mentenanță (nu activitate USV) suprapusă cu [start, end).
+
+        Include și blocările vechi, fără incident, pentru că și ele închid facilitatea.
+        """
+        return self.db.scalars(
+            select(BlockedSlot)
+            .where(
+                BlockedSlot.facility_id == facility_id,
+                BlockedSlot.activity_id.is_(None),
+                BlockedSlot.start_time < end,
+                BlockedSlot.end_time > start,
+            )
+            .order_by(BlockedSlot.start_time, BlockedSlot.id)
+            .limit(1)
+        ).first()
+
     def add(self, slot: BlockedSlot) -> BlockedSlot:
         self.db.add(slot)
         self.db.flush()

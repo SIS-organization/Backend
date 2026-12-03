@@ -13,7 +13,11 @@ nimic despre ce există), iar un administrator primește 404.
 from fastapi import APIRouter, Depends, Request
 
 from app.core.exceptions import NotFoundError
-from app.routers import admin_activities_router, admin_audit_router
+from app.routers import (
+    admin_activities_router,
+    admin_audit_router,
+    admin_incidents_router,
+)
 from app.routers.dependencies import require_admin
 
 # Endpoint-urile de administrare se adaugă aici, direct (`@router.get(...)`) sau
@@ -23,6 +27,7 @@ router = APIRouter(
 )
 router.include_router(admin_activities_router.router)  # KAN-55: /admin/activities
 router.include_router(admin_audit_router.router)  # KAN-59: /admin/audit-log
+router.include_router(admin_incidents_router.router)  # KAN-56: /admin/incidents
 
 fallback_router = APIRouter(
     prefix="/admin", dependencies=[Depends(require_admin)], include_in_schema=False

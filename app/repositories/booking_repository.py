@@ -71,10 +71,15 @@ class BookingRepository:
     def list_active_overlapping(
         self, facility_id: int, start: datetime, end: datetime
     ) -> list[Booking]:
-        """Rezervările active ale unei facilități care se suprapun cu [start, end)."""
+        """Rezervările active ale unei facilități care se suprapun cu [start, end).
+
+        Titularul este încărcat odată cu rezervarea (fără o interogare pe rând).
+        """
         return list(
             self.db.scalars(
-                select(Booking).where(
+                select(Booking)
+                .options(joinedload(Booking.user))
+                .where(
                     Booking.facility_id == facility_id,
                     Booking.status == BookingStatus.CONFIRMED,
                     Booking.start_time < end,

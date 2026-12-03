@@ -75,7 +75,7 @@ Toate endpoint-urile cer antetul `Authorization: Bearer <JWT>`, **în afară de*
 | POST | `/waitlist/{id}/decline` | Refuză oferta („Păstrez ora”): oferta trece la următorul (204) |
 | GET | `/users/me` | Profilul utilizatorului curent |
 | PATCH | `/users/me` | Actualizează `firstName` și/sau `lastName` (rolul și e-mailul nu se schimbă) |
-| orice | `/admin/*` | Doar administratori: `401` fără autentificare, `403` pentru ceilalți (încă fără endpoint-uri, vezi mai jos) |
+| orice | `/admin/*` | Doar administratori: `401` fără autentificare, `403` pentru ceilalți (endpoint-urile sunt descrise mai jos) |
 
 Exemplu de creare:
 
@@ -347,6 +347,32 @@ Reguli:
 Neimplementat încă: restituirea cotei (cota lunară nu există încă), informarea organizatorului (este un text, nu un cont)
 și oferirea intervalelor eliberate listei de așteptare (pe un interval blocat nu se poate intra pe listă).
 
+### Închidere de mentenanță – previzualizarea impactului (KAN-56)
+
+Doar administratori. `POST /admin/incidents/preview` primește același corp ca blocarea (`IncidentCreate`:
+`facilityId`, `type`, `startTime`, `endTime`, `publicReason` 5–300 caractere, opțional `internalNote` ≤ 500,
+`notifyChannels` din `push` / `email` / `sms` / `in_app`, implicit `["sms","push","email"]`; `confirmed` este ignorat)
+și răspunde cu impactul, **fără să modifice nimic** (nicio rezervare, blocare, notificare sau intrare în jurnal):
+
+| Câmp | Ce conține |
+|---|---|
+| `affectedBookings` | rezervările active suprapuse care nu s-au terminat, în ordinea orei: `bookingId`, `code`, `userName`, `userRole`, `startTime`, `endTime`, `quotaWillBeRefunded` |
+| `affectedCount`, `quotaRefunds` | câte rezervări se anulează și câtor studenți li se restituie cota (doar studenții au cotă inclusă) |
+| `waitlistInformed` | câte persoane (distincte) așteaptă un interval din perioadă: primesc doar o informare, nu o ofertă |
+| `durationHours`, `channels` | durata și canalele (fără duplicate) |
+| `impactToken` | amprenta impactului (HMAC-SHA256 cu o cheie a serverului peste facilitate, interval și rezervările afectate) |
+
+Reguli:
+
+- facilitate inexistentă → `404`;
+- început și sfârșit la ore fixe, sfârșitul după început și în viitor, începutul cel mult în ora curentă (o urgență
+  poate începe „acum”), durata cel mult 7 zile → altfel `422 INVALID_TIME_RANGE`. Blocarea poate trece peste noapte
+  și peste mai multe zile;
+- facilitatea este deja închisă pentru mentenanță în acel interval → `409 INCIDENT_OVERLAP` (cu codul `INC-…` în
+  `detail`). O activitate USV nu oprește blocarea;
+- `impactToken` se retrimite la blocare (KAN-57): dacă între timp a apărut sau s-a anulat o rezervare, amprenta
+  diferă și blocarea cere o nouă revizuire (`409`). Fără cheia serverului amprenta nu poate fi fabricată.
+
 ### Jurnal de acțiuni (KAN-59)
 
 Fiecare acțiune se salvează cu **cine** (`actor`: id, nume, rol; `null` = sistemul), **ce** (`type`, `title`,
@@ -393,7 +419,7 @@ Format RFC 7807 (`application/problem+json`) cu câmpul `code`:
 | 401 | `UNAUTHORIZED` |
 | 403 | `FORBIDDEN` |
 | 404 | `NOT_FOUND` |
-| 409 | `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
+| 409 | `INCIDENT_OVERLAP`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
 | 422 | `INVALID_RECURRENCE`, `ACTIVITY_ALREADY_STARTED`, `INVALID_TIME_RANGE`, `OUTSIDE_OPENING_HOURS`, `SLOT_IN_THE_PAST`, `CANCELLATION_WINDOW_EXPIRED`, `MODIFICATION_WINDOW_EXPIRED` |
 
 ## Structura

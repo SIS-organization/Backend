@@ -135,3 +135,19 @@ class WaitlistRepository:
             .group_by(WaitlistEntry.start_time)
         )
         return {start_time: count for start_time, count in rows}
+
+    def count_waiting_users(
+        self, facility_id: int, start: datetime, end: datetime
+    ) -> int:
+        """Câte persoane (distincte) așteaptă un interval suprapus cu [start, end)."""
+        return (
+            self.db.scalar(
+                select(func.count(func.distinct(WaitlistEntry.user_id))).where(
+                    WaitlistEntry.facility_id == facility_id,
+                    WaitlistEntry.status.in_(OPEN_STATUSES),
+                    WaitlistEntry.start_time < end,
+                    WaitlistEntry.end_time > start,
+                )
+            )
+            or 0
+        )

@@ -51,4 +51,9 @@ class Incident(TimestampMixin, Base):
     @property
     def code(self) -> str:
         """Codul afișat în interfață (ex. „INC-204”)."""
-        return f"INC-{self.id}"
+        return self.code_for(self.id)
+
+    @staticmethod
+    def code_for(incident_id: int) -> str:
+        """Codul unui incident știut doar după id (ex. dintr-un `BlockedSlot`)."""
+        return f"INC-{incident_id}"
