@@ -17,11 +17,17 @@ from app.repositories.booking_repository import BookingRepository
 from app.schemas.admin_booking import QuotaOut
 
 
-def monthly_quota(db: Session, user: User, moment: datetime) -> QuotaOut | None:
-    """Cota din luna lui `moment`; None pentru administratori (nu rezervă în cont)."""
-    first = moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+def month_start(moment: datetime) -> datetime:
+    """Prima clipă a lunii lui `moment`."""
+    return moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def quota_from_used(user: User, used: int, first: datetime) -> QuotaOut | None:
+    """Cota din luna care începe la `first`, știind câte rezervări s-au folosit.
+
+    None pentru administratori (nu rezervă în nume propriu, deci nu au cotă).
+    """
     resets_on = date(first.year + first.month // 12, first.month % 12 + 1, 1)
-    used = BookingRepository(db).count_user_month(user.id, first)
     common = {"month": f"{first:%Y-%m}", "used": used, "resets_on": resets_on}
     if user.role == UserRole.STUDENT:
         included = get_settings().monthly_included_bookings
@@ -52,6 +58,13 @@ def monthly_quota(db: Session, user: User, moment: datetime) -> QuotaOut | None:
             applies_to="external_none",
         )
     return None
+
+
+def monthly_quota(db: Session, user: User, moment: datetime) -> QuotaOut | None:
+    """Cota din luna lui `moment` (o interogare pentru numărul de rezervări)."""
+    first = month_start(moment)
+    used = BookingRepository(db).count_user_month(user.id, first)
+    return quota_from_used(user, used, first)
 
 
 def uses_included_quota(user: User) -> bool:

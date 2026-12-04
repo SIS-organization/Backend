@@ -7,7 +7,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.search import like_pattern, searchable
-from app.models import User, WaitlistEntry, WaitlistStatus
+from app.models import AccessStatus, User, WaitlistEntry, WaitlistStatus
 
 # Intrările care încă așteaptă (sunt „pe listă").
 OPEN_STATUSES = (WaitlistStatus.ACTIVE, WaitlistStatus.OFFERED)
@@ -79,13 +79,19 @@ class WaitlistRepository:
         return (ahead or 0) + 1
 
     def next_active(self, facility_id: int, start: datetime) -> WaitlistEntry | None:
-        """Primul din listă care încă nu a primit o ofertă."""
+        """Primul din listă care încă nu a primit o ofertă.
+
+        Conturile suspendate (KAN-81) sunt sărite: nu s-ar putea autentifica pentru
+        a accepta oferta, iar locul ar rămâne blocat până la expirare.
+        """
         return self.db.scalars(
             select(WaitlistEntry)
+            .join(User, User.id == WaitlistEntry.user_id)
             .where(
                 WaitlistEntry.facility_id == facility_id,
                 WaitlistEntry.start_time == start,
                 WaitlistEntry.status == WaitlistStatus.ACTIVE,
+                User.access_status == AccessStatus.ACTIVE,
             )
             .order_by(WaitlistEntry.id)
             .limit(1)

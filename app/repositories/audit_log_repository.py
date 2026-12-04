@@ -67,6 +67,21 @@ class AuditLogRepository:
             ).all()
         )
 
+    def last_profile_view(
+        self, actor_id: int, target_user_id: int
+    ) -> AuditLogEntry | None:
+        """Ultima consultare a profilului `target_user_id` de către `actor_id`."""
+        return self.db.scalars(
+            select(AuditLogEntry)
+            .where(
+                AuditLogEntry.type == AuditEventType.USER_PROFILE_VIEWED,
+                AuditLogEntry.actor_user_id == actor_id,
+                AuditLogEntry.target_user_id == target_user_id,
+            )
+            .order_by(AuditLogEntry.occurred_at.desc(), AuditLogEntry.id.desc())
+            .limit(1)
+        ).first()
+
     @staticmethod
     def _filtered(filters: AuditFilters) -> Select:
         query = select(AuditLogEntry)

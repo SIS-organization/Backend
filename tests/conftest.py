@@ -85,6 +85,9 @@ def clean_bookings():
             )
         )
         db.execute(text("UPDATE facilities SET is_active = true"))
+        db.execute(
+            text("UPDATE users SET access_status = 'active', last_login_at = NULL")
+        )
         db.commit()
 
 
@@ -102,6 +105,8 @@ def fixed_now(monkeypatch):
         "app.services.admin_booking_service.now_local", lambda: FAKE_NOW
     )
     monkeypatch.setattr("app.routers.admin_bookings_router.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.admin_user_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.routers.admin_users_router.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

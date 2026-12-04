@@ -6,7 +6,7 @@ from typing import Annotated
 from pydantic import Field, StringConstraints, field_serializer, model_validator
 
 from app.core.time import to_api
-from app.models.enums import UserRole
+from app.models.enums import AccessStatus, UserRole
 from app.schemas.common import CamelModel
 
 # Nume curățate de spații și de lungime rezonabilă (coloana are varchar(50)).
@@ -24,7 +24,7 @@ class UserOut(CamelModel):
     role: UserRole
     identity_source: str  # `sso` sau `external_email`
     priority: bool  # acces prioritar USV (studenți și cadre didactice)
-    access_status: str
+    access_status: AccessStatus
     # Specifice bazei noastre de date (nu apar în Swagger):
     first_name: str
     last_name: str

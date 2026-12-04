@@ -5,6 +5,14 @@ import enum
 from sqlalchemy import Enum as SAEnum
 
 
+class AccessStatus(str, enum.Enum):
+    """Starea accesului unui cont (KAN-81)."""
+
+    ACTIVE = "active"
+    SUSPENDED = "suspended"  # blocat de un administrator
+    UNVERIFIED = "unverified"  # cont extern cu e-mailul neconfirmat
+
+
 class UserRole(str, enum.Enum):
     """Rolul unui utilizator."""
 

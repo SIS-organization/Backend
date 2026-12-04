@@ -30,7 +30,8 @@ from app.core.security import (
     decode_token,
     encode_token,
 )
-from app.models import User, UserRole
+from app.core.time import now_local
+from app.models import AccessStatus, User, UserRole
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import AuthTokens
 from app.services.sso import SsoIdentity, SsoProvider, role_for_identity
@@ -108,6 +109,14 @@ class AuthService:
             redirect_uri=self.settings.sso_redirect_uri,
         )
         user = self._sign_in(identity)
+        if user.access_status == AccessStatus.SUSPENDED:
+            raise ForbiddenError(
+                "Accesul contului tău a fost suspendat. Contactează "
+                "administratorul bazei sportive.",
+                code="ACCOUNT_SUSPENDED",
+            )
+        user.last_login_at = now_local()
+        self.db.commit()
         return AuthTokens(
             access_token=create_access_token(user.id, user.role),
             refresh_token=create_refresh_token(user.id),

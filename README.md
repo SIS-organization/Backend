@@ -20,7 +20,8 @@ Aplicația de bază cu **operații CRUD pentru entitatea `Booking`**.
    pe rând, `database/schema.sql` și `database/seed.sql`.
    Dacă ai deja baza creată și vrei să păstrezi datele, rulează doar scripturile din
    `database/migrations/`, în ordinea datei din nume (de exemplu `2026-11-19_booking_cancellation.sql`,
-   care adaugă motivul și autorul anulării, sau `2026-12-03_admin_tables.sql`, cu tabelele pentru administrare).
+   care adaugă motivul și autorul anulării, `2026-12-03_admin_tables.sql`, cu tabelele pentru administrare, sau
+   `2026-12-04_user_access.sql`, cu starea accesului utilizatorilor).
 3. **Configurare** — copiază `.env.example` ca `.env`, pune parola ta de PostgreSQL și
    o cheie secretă pentru JWT (**obligatorie**, minim 32 de caractere; fără ea aplicația nu pornește):
    ```
@@ -372,6 +373,34 @@ Doar administratori.
   (`cancellation`) cu motivul, cota studenților se restituie, locul se oferă listei de așteptare, iar jurnalul
   primește `booking_cancelled` (autor: administratorul), `quota_refunded` (studenți) și `notification_sent`.
 
+### Utilizatori și suspendarea accesului (KAN-81)
+
+Doar administratori.
+
+| Endpoint | Ce face |
+|---|---|
+| `GET /admin/users?q=&role=&accessStatus=&page=&pageSize=` | directorul conturilor, ordonat după prenume și nume; fiecare rând are `verification` (ex. „SSO USV · activ”, „E-mail · neconfirmat”), `quotaLabel` (ex. „2 / 4 utilizate”, „Fără limită”) și `quota`; `totals` = toate conturile, studenți, cadre didactice, public extern (nu depind de filtre) |
+| `GET /admin/users/export?format=csv` | toți utilizatorii (contractul nu are filtre la export) ca CSV pentru Excel (cel mult 10 000 de rânduri, `Cache-Control: no-store`); `format=xlsx` → 400 |
+| `GET /admin/users/{id}` | profilul: datele contului, `accessStatus`, `quota`, `lastLoginAt`; `mobileNumber`, `faculty`, `department`, `campus` sunt `null` (nu există în baza de date) |
+| `GET /admin/users/{id}/bookings?page=&pageSize=` | toate rezervările utilizatorului, cele mai recente întâi (o rezervare confirmată încheiată apare `completed`) |
+| `PATCH /admin/users/{id}/access` | `{ "status": "suspended" \| "active", "reason": "..." }` (motiv 3–300 de caractere) → `User` |
+
+- `q` caută în nume și e-mail, fără să țină cont de litere mari sau diacritice; `%` și `_` sunt text obișnuit.
+  `role` = `student`, `professor`, `external`; `accessStatus` = `active`, `suspended`, `unverified`.
+- **Suspendarea** are efect imediat: orice cerere a contului (inclusiv cu un token emis înainte) primește
+  `403 ACCOUNT_SUSPENDED`, la fel și autentificarea SSO. Reactivarea deblochează contul imediat. Rezervările
+  existente se păstrează; un cont suspendat este sărit la ofertele din lista de așteptare.
+- Reguli: conturile de administrator nu se pot suspenda (`409 ADMIN_ACCESS_PROTECTED`); un cont neconfirmat nu
+  se poate activa sau suspenda de aici (`409 ACCOUNT_UNVERIFIED` – activarea ar ocoli confirmarea e-mailului);
+  aceeași stare din nou → `409 ACCESS_UNCHANGED`. Rolul contului nu se schimbă.
+- Jurnalul primește `user_access_changed` („Acces suspendat” / „Acces reactivat”, cu motivul) și
+  `user_profile_viewed` („Profil consultat”), ambele cu referința `U-{id}`. Consultarea aceluiași profil de
+  către același administrator se înregistrează cel mult o dată la 10 minute.
+- La fiecare autentificare reușită se salvează `last_login_at`.
+
+Bază de date existentă: rulează `database/migrations/2026-12-04_user_access.sql` (adaugă `access_status` și
+`last_login_at` în `users`; toate conturile existente devin `active`).
+
 ### Orarul universitar al zilei (KAN-79)
 
 Doar administratori. `GET /admin/schedule?date=YYYY-MM-DD&facilityId=` (`date` obligatoriu) – doar citire:
@@ -507,6 +536,8 @@ Ce se înregistrează acum:
 | anulare administrativă (`POST /admin/bookings/{id}/cancel`) | `booking_cancelled`, `quota_refunded` | administratorul |
 | deblocare anticipată (`POST /admin/incidents/{id}/reopen`) | `facility_reopened` | administratorul |
 | notificările redeschiderii | `notification_sent` | sistemul |
+| suspendare / reactivare (`PATCH /admin/users/{id}/access`) | `user_access_changed` | administratorul |
+| consultarea unui profil (`GET /admin/users/{id}`) | `user_profile_viewed` | administratorul |
 
 Garanții:
 
@@ -532,9 +563,9 @@ Format RFC 7807 (`application/problem+json`) cu câmpul `code`:
 |---|---|
 | 400 | `VALIDATION_ERROR` |
 | 401 | `UNAUTHORIZED` |
-| 403 | `FORBIDDEN` |
+| 403 | `FORBIDDEN`, `ACCOUNT_SUSPENDED` |
 | 404 | `NOT_FOUND` |
-| 409 | `BOOKING_NOT_ACTIVE`, `INCIDENT_OVERLAP`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
+| 409 | `ADMIN_ACCESS_PROTECTED`, `ACCOUNT_UNVERIFIED`, `ACCESS_UNCHANGED`, `BOOKING_NOT_ACTIVE`, `INCIDENT_OVERLAP`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
 | 422 | `CONFIRMATION_REQUIRED`, `SAFETY_CONFIRMATION_REQUIRED`, `INVALID_RECURRENCE`, `ACTIVITY_ALREADY_STARTED`, `INVALID_TIME_RANGE`, `OUTSIDE_OPENING_HOURS`, `SLOT_IN_THE_PAST`, `CANCELLATION_WINDOW_EXPIRED`, `MODIFICATION_WINDOW_EXPIRED` |
 
 ## Structura

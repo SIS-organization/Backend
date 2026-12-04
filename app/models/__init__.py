@@ -4,6 +4,7 @@ from app.models.audit_log import AuditLogEntry
 from app.models.blocked_slot import BlockedSlot
 from app.models.booking import Booking
 from app.models.enums import (
+    AccessStatus,
     ActivityStatus,
     ActivityType,
     AuditEventType,
@@ -26,6 +27,7 @@ from app.models.user import User
 from app.models.waitlist_entry import WaitlistEntry
 
 __all__ = [
+    "AccessStatus",
     "ActivityStatus",
     "ActivityType",
     "AuditEventType",

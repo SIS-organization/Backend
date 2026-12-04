@@ -166,6 +166,26 @@ class BookingRepository:
             or 0
         )
 
+    def count_month_by_user(
+        self, user_ids: list[int], month_start: datetime
+    ) -> dict[int, int]:
+        """Câte rezervări neanulate are fiecare utilizator în luna dată
+        (o singură interogare pentru o pagină întreagă de utilizatori)."""
+        if not user_ids:
+            return {}
+        next_month = (month_start + timedelta(days=32)).replace(day=1)
+        rows = self.db.execute(
+            select(Booking.user_id, func.count())
+            .where(
+                Booking.user_id.in_(user_ids),
+                Booking.status != BookingStatus.CANCELLED,
+                Booking.start_time >= month_start,
+                Booking.start_time < next_month,
+            )
+            .group_by(Booking.user_id)
+        ).all()
+        return {user_id: n for user_id, n in rows}
+
     def list_for_user(
         self,
         user_id: int,

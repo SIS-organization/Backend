@@ -13,12 +13,15 @@ DROP TABLE IF EXISTS audit_log, notifications, waitlist_entries, waitlist_notifi
 DROP TYPE IF EXISTS user_role, facility_type, booking_status, block_reason, cancellation_source,
                     waitlist_status, notification_category,
                     activity_type, activity_status, recurrence_frequency,
-                    incident_type, incident_status, audit_event_type CASCADE;
+                    incident_type, incident_status, audit_event_type, access_status CASCADE;
 DROP FUNCTION IF EXISTS set_updated_at() CASCADE;
 DROP FUNCTION IF EXISTS prevent_audit_log_change() CASCADE;
 
 -- ---------- Tipuri enumerate ----------
 CREATE TYPE user_role      AS ENUM ('student', 'professor', 'external', 'administrator');
+-- Starea accesului unui cont (KAN-81): `unverified` = cont extern cu e-mailul
+-- neconfirmat; `suspended` = blocat de un administrator.
+CREATE TYPE access_status  AS ENUM ('active', 'suspended', 'unverified');
 CREATE TYPE facility_type  AS ENUM ('football_field', 'gym', 'swimming_pool', 'sports_hall');
 CREATE TYPE booking_status AS ENUM ('confirmed', 'cancelled', 'completed');
 CREATE TYPE block_reason   AS ENUM ('university_course', 'university_event', 'maintenance',
@@ -64,6 +67,8 @@ CREATE TABLE users (
     last_name     varchar(50)  NOT NULL,
     password_hash varchar(255) NOT NULL,
     role          user_role    NOT NULL,
+    access_status access_status NOT NULL DEFAULT 'active',  -- KAN-81
+    last_login_at timestamp,                                 -- ultima autentificare
     created_at    timestamp    NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
     updated_at    timestamp    NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest')
 );

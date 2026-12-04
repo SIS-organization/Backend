@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import decode_access_token
-from app.models import User, UserRole
+from app.models import AccessStatus, User, UserRole
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -49,6 +49,10 @@ def get_current_user(
     Rolul folosit la autorizare este cel din BAZA DE DATE, nu cel din token:
     dacă un administrator este retrogradat, token-ul lui încă valid nu îi mai
     dă drepturi de administrator.
+
+    La fel starea accesului (KAN-81): un cont suspendat primește 403
+    ACCOUNT_SUSPENDED pe orice endpoint, chiar cu un token emis înainte de
+    suspendare, deci blocarea are efect imediat.
     """
     if credentials is None:
         raise UnauthorizedError("Autentifică-te cu contul USV.")
@@ -68,6 +72,12 @@ def get_current_user(
     user = db.get(User, int(subject))
     if user is None:
         raise UnauthorizedError("Contul din token nu mai există.")
+    if user.access_status == AccessStatus.SUSPENDED:
+        raise ForbiddenError(
+            "Accesul contului tău a fost suspendat. Contactează administratorul "
+            "bazei sportive.",
+            code="ACCOUNT_SUSPENDED",
+        )
     return user
 
 
