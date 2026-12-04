@@ -1,4 +1,7 @@
-"""Facilitățile: listă și disponibilitate (doar citire)."""
+"""Facilitățile: listă și disponibilitate (doar citire).
+
+Sporturile, dotările și programul vin din rândul facilității (KAN-82).
+"""
 
 import datetime as dt
 import math
@@ -30,10 +33,11 @@ from app.schemas.facility import (
 )
 from app.services.facility_catalog import (
     AMENITY_LABELS,
-    PROFILES,
     SPORT_LABELS,
     AmenityCode,
     SportCode,
+    known_amenities,
+    known_sports,
 )
 
 MAX_RANGE_DAYS = 14
@@ -74,10 +78,9 @@ class FacilityService:
         now = now_local()
         matching: list[FacilityOut] = []
         for facility in self.facilities.list_all():
-            profile = PROFILES[facility.type]
-            if sport is not None and sport not in profile.sports:
+            if sport is not None and sport.value not in facility.sports:
                 continue
-            if not set(amenities) <= set(profile.amenities):
+            if not {a.value for a in amenities} <= set(facility.amenities):
                 continue
             if q and not self._matches_text(q, facility):
                 continue
@@ -98,32 +101,42 @@ class FacilityService:
 
     @staticmethod
     def _matches_text(query: str, facility: Facility) -> bool:
+        """Căutarea după numele facilității sau al unui sport (fără diacritice)."""
         needle = _fold(query.strip())
         haystack = [facility.name] + [
-            SPORT_LABELS[s] for s in PROFILES[facility.type].sports
+            SPORT_LABELS[s] for s in known_sports(facility.sports)
         ]
         return any(needle in _fold(text) for text in haystack)
+
+    def present(self, facility: Facility) -> FacilityOut:
+        """Facilitatea în forma `Facility` din Swagger, la momentul curent
+        (folosită și de administrare, după creare / editare)."""
+        return self._to_out(facility, now_local(), None)
 
     def _to_out(
         self, facility: Facility, now: dt.datetime, on_date: dt.date | None
     ) -> FacilityOut:
+        """Facilitatea pentru API: datele din rând + starea și primul loc liber."""
         s = self.settings
-        profile = PROFILES[facility.type]
         status, note = self._current_status(facility, now)
         return FacilityOut(
             id=facility.id,
             name=facility.name,
             campus=facility.location,
-            description=profile.description,
-            sports=[Sport(code=c.value, label=SPORT_LABELS[c]) for c in profile.sports],
+            description=facility.description or "",
+            image_url=facility.image_url,
+            sports=[
+                Sport(code=c.value, label=SPORT_LABELS[c])
+                for c in known_sports(facility.sports)
+            ],
             amenities=[
                 Amenity(code=c.value, label=AMENITY_LABELS[c])
-                for c in profile.amenities
+                for c in known_amenities(facility.amenities)
             ],
             status=status,
             status_note=note,
-            opening_time=f"{s.opening_time:%H:%M}",
-            closing_time=f"{s.closing_time:%H:%M}",
+            opening_time=f"{facility.opening_time:%H:%M}",
+            closing_time=f"{facility.closing_time:%H:%M}",
             slot_duration_minutes=s.slot_minutes,
             timezone=s.timezone,
             next_free_slot=self._next_free_slot(facility, now, on_date),
@@ -165,7 +178,8 @@ class FacilityService:
         )
         step = dt.timedelta(minutes=self.settings.slot_minutes)
         for offset in range(NEXT_FREE_LOOKAHEAD_DAYS):
-            for start in self._slot_starts(first_day + dt.timedelta(days=offset)):
+            day = first_day + dt.timedelta(days=offset)
+            for start in self._slot_starts(facility, day):
                 status, _, _ = self._slot_state(
                     facility, bookings, blocked, start, start + step, now
                 )
@@ -216,7 +230,7 @@ class FacilityService:
         day = date_from
         while day <= date_to:
             cells = []
-            for start in self._slot_starts(day):
+            for start in self._slot_starts(facility, day):
                 end = start + step
                 status, free, label = self._slot_state(
                     facility, bookings, blocked, start, end, now
@@ -243,8 +257,8 @@ class FacilityService:
                 DayAvailability(
                     date=day,
                     is_today=day == now.date(),
-                    open=f"{s.opening_time:%H:%M}",
-                    close=f"{s.closing_time:%H:%M}",
+                    open=f"{facility.opening_time:%H:%M}",
+                    close=f"{facility.closing_time:%H:%M}",
                     slots=cells,
                 )
             )
@@ -259,11 +273,11 @@ class FacilityService:
             days=days,
         )
 
-    def _slot_starts(self, day: dt.date) -> list[dt.datetime]:
-        """Orele de început dintr-o zi, conform programului."""
+    def _slot_starts(self, facility: Facility, day: dt.date) -> list[dt.datetime]:
+        """Orele de început dintr-o zi, conform programului facilității."""
         step = dt.timedelta(minutes=self.settings.slot_minutes)
-        current = dt.datetime.combine(day, self.settings.opening_time)
-        closing = dt.datetime.combine(day, self.settings.closing_time)
+        current = dt.datetime.combine(day, facility.opening_time)
+        closing = dt.datetime.combine(day, facility.closing_time)
         starts = []
         while current + step <= closing:
             starts.append(current)

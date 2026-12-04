@@ -1,6 +1,5 @@
 """Configurarea aplicației, citită din variabile de mediu / fișierul .env."""
 
-from datetime import time
 from functools import lru_cache
 from typing import Literal
 
@@ -23,8 +22,8 @@ class Settings(BaseSettings):
 
     # Regulile de rezervare (pot fi schimbate din .env, fără modificări de cod).
     timezone: str = "Europe/Bucharest"
-    opening_time: time = time(8, 0)
-    closing_time: time = time(21, 0)
+    # Programul (deschidere / închidere) este al fiecărei facilități, în baza de
+    # date (KAN-82); aici rămâne doar durata unui interval.
     slot_minutes: int = 60
     min_cancel_notice_hours: int = 2
     # Cât timp are utilizatorul să răspundă la oferta din lista de așteptare

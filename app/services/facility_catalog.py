@@ -1,10 +1,11 @@
-"""Sporturile și dotările fiecărei facilități (conform codurilor din Swagger).
+"""Codurile și etichetele sporturilor și dotărilor (conform Swagger).
 
-Baza de date nu păstrează încă sporturile și dotările, așa că le deducem din
-tipul facilității. Dacă ele ajung în baza de date, se schimbă doar acest fișier.
+Sporturile și dotările fiecărei facilități se păstrează în baza de date
+(KAN-82, coloanele `sports` și `amenities`); aici sunt doar valorile permise,
+etichetele afișate și tipul intern dedus din sportul principal.
 """
 
-from dataclasses import dataclass
+from collections.abc import Iterable
 from enum import Enum
 
 from app.models.enums import FacilityType
@@ -53,47 +54,30 @@ AMENITY_LABELS = {
 }
 
 
-@dataclass(frozen=True)
-class FacilityProfile:
-    description: str
-    sports: tuple[SportCode, ...]
-    amenities: tuple[AmenityCode, ...]
-
-
-PROFILES: dict[FacilityType, FacilityProfile] = {
-    FacilityType.FOOTBALL_FIELD: FacilityProfile(
-        "Teren de fotbal · Vestiare · Nocturnă",
-        (SportCode.FOOTBALL,),
-        (AmenityCode.CHANGING_ROOMS, AmenityCode.FLOODLIGHTS),
-    ),
-    FacilityType.GYM: FacilityProfile(
-        "Aparate cardio · Greutăți · Vestiare",
-        (SportCode.FITNESS,),
-        (
-            AmenityCode.CHANGING_ROOMS,
-            AmenityCode.SHOWERS,
-            AmenityCode.CARDIO,
-            AmenityCode.WEIGHTS,
-        ),
-    ),
-    FacilityType.SWIMMING_POOL: FacilityProfile(
-        "Bazin acoperit · Culoare de înot · Vestiare",
-        (SportCode.SWIMMING,),
-        (
-            AmenityCode.CHANGING_ROOMS,
-            AmenityCode.SHOWERS,
-            AmenityCode.SWIM_LANES,
-            AmenityCode.ACCESSIBILITY,
-        ),
-    ),
-    FacilityType.SPORTS_HALL: FacilityProfile(
-        "Sală polivalentă · Baschet · Volei",
-        (SportCode.BASKETBALL, SportCode.VOLLEYBALL),
-        (
-            AmenityCode.CHANGING_ROOMS,
-            AmenityCode.BLEACHERS,
-            AmenityCode.SPORTS_FLOORING,
-            AmenityCode.ACCESSIBILITY,
-        ),
-    ),
+# Tipul intern al facilității (coloana `type`) se deduce din primul sport ales.
+TYPE_FOR_SPORT = {
+    SportCode.FOOTBALL: FacilityType.FOOTBALL_FIELD,
+    SportCode.FITNESS: FacilityType.GYM,
+    SportCode.SWIMMING: FacilityType.SWIMMING_POOL,
+    SportCode.BASKETBALL: FacilityType.SPORTS_HALL,
+    SportCode.VOLLEYBALL: FacilityType.SPORTS_HALL,
+    SportCode.TENNIS: FacilityType.SPORTS_HALL,
 }
+
+
+def type_for_sports(sports: list[SportCode]) -> FacilityType:
+    """Tipul intern după sportul principal (primul din listă)."""
+    return TYPE_FOR_SPORT[sports[0]]
+
+
+def known_sports(codes: Iterable[str]) -> list[SportCode]:
+    """Codurile din baza de date transformate în `SportCode` (necunoscutele se sar;
+    constrângerea din DB nu le lasă oricum să ajungă acolo)."""
+    valid = {code.value for code in SportCode}
+    return [SportCode(code) for code in codes if code in valid]
+
+
+def known_amenities(codes: Iterable[str]) -> list[AmenityCode]:
+    """La fel ca `known_sports`, pentru dotări."""
+    valid = {code.value for code in AmenityCode}
+    return [AmenityCode(code) for code in codes if code in valid]

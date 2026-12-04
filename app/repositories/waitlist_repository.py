@@ -110,6 +110,37 @@ class WaitlistRepository:
             or 0
         )
 
+    def open_slots_from(
+        self, facility_id: int, now: datetime
+    ) -> list[tuple[datetime, datetime]]:
+        """Intervalele viitoare ale facilității pe care încă așteaptă cineva
+        (KAN-82: li se oferă locurile noi când crește capacitatea)."""
+        rows = self.db.execute(
+            select(WaitlistEntry.start_time, WaitlistEntry.end_time)
+            .where(
+                WaitlistEntry.facility_id == facility_id,
+                WaitlistEntry.status.in_(OPEN_STATUSES),
+                WaitlistEntry.start_time > now,
+            )
+            .distinct()
+            .order_by(WaitlistEntry.start_time, WaitlistEntry.end_time)
+        )
+        return [(start, end) for start, end in rows]
+
+    def list_open_for_facility(self, facility_id: int) -> list[WaitlistEntry]:
+        """Toate intrările încă deschise ale facilității (KAN-82: se închid la
+        dezactivare)."""
+        return list(
+            self.db.scalars(
+                select(WaitlistEntry)
+                .where(
+                    WaitlistEntry.facility_id == facility_id,
+                    WaitlistEntry.status.in_(OPEN_STATUSES),
+                )
+                .order_by(WaitlistEntry.id)
+            )
+        )
+
     def list_due(self, now: datetime) -> list[WaitlistEntry]:
         """Oferte expirate și intrări al căror interval a început deja."""
         return list(

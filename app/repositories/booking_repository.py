@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import Enum
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, Time, cast, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.search import like_pattern, searchable
@@ -262,6 +262,55 @@ class BookingRepository:
                 .order_by(Booking.start_time, Booking.id)
             )
         )
+
+    # ---------- administrarea facilităților (KAN-82) ----------
+    def count_active_from(self, facility_id: int, now: datetime) -> int:
+        """Câte rezervări active ale facilității nu s-au terminat încă (viitoare
+        sau în desfășurare)."""
+        return (
+            self.db.scalar(
+                select(func.count()).where(
+                    Booking.facility_id == facility_id,
+                    Booking.status == BookingStatus.CONFIRMED,
+                    Booking.end_time > now,
+                )
+            )
+            or 0
+        )
+
+    def count_active_outside_hours(
+        self, facility_id: int, now: datetime, opening: time, closing: time
+    ) -> int:
+        """Câte rezervări active neîncheiate ies din programul [opening, closing]."""
+        return (
+            self.db.scalar(
+                select(func.count()).where(
+                    Booking.facility_id == facility_id,
+                    Booking.status == BookingStatus.CONFIRMED,
+                    Booking.end_time > now,
+                    or_(
+                        cast(Booking.start_time, Time) < opening,
+                        cast(Booking.end_time, Time) > closing,
+                    ),
+                )
+            )
+            or 0
+        )
+
+    def max_concurrent_from(self, facility_id: int, now: datetime) -> int:
+        """Cele mai multe rezervări active neîncheiate din același interval (ex. 3
+        culoare ocupate la 10:00 la bazin) – minimul pentru capacitate."""
+        per_slot = (
+            select(func.count().label("taken"))
+            .where(
+                Booking.facility_id == facility_id,
+                Booking.status == BookingStatus.CONFIRMED,
+                Booking.end_time > now,
+            )
+            .group_by(Booking.start_time)
+            .subquery()
+        )
+        return self.db.scalar(select(func.max(per_slot.c.taken))) or 0
 
     def count_overlapping(
         self,

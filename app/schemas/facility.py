@@ -50,6 +50,7 @@ class FacilityOut(FacilitySummary):
     """Facilitatea completă."""
 
     description: str
+    image_url: str | None = None
     sports: list[Sport]
     amenities: list[Amenity]
     status: FacilityStatus

@@ -2,7 +2,7 @@
 
 Pagina „Orar” a administratorului arată, pentru o zi:
 - tabelul blocărilor: aparițiile activităților USV (cursuri, evenimente) și
-  închiderile de mentenanță, în programul bazei (08:00–21:00), în ordinea orei;
+  închiderile de mentenanță, în programul fiecărei facilități, în ordinea orei;
 - câte un card de stare pentru fiecare facilitate;
 - închiderea de mentenanță care trebuie urmărită (cea în desfășurare, altfel prima).
 
@@ -15,7 +15,6 @@ from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.core.time import now_local
 from app.models import (
@@ -67,7 +66,6 @@ def _clock(start: datetime, end: datetime) -> str:
 class ScheduleService:
     def __init__(self, db: Session) -> None:
         self.db = db
-        self.settings = get_settings()
         self.facilities = FacilityRepository(db)
         self.blocked_slots = BlockedSlotRepository(db)
 
@@ -76,12 +74,18 @@ class ScheduleService:
         facilities = self.facilities.list_all()
         if facility_id is not None and all(f.id != facility_id for f in facilities):
             raise NotFoundError(f"Facilitatea {facility_id} nu există.")
-        names = {f.id: f.name for f in facilities}
+        by_id = {f.id: f for f in facilities}
 
-        opening = datetime.combine(day, self.settings.opening_time)
-        closing = datetime.combine(day, self.settings.closing_time)
-        slots = self.blocked_slots.list_between(opening, closing)
-        entries = [self._entry(slot, names, opening, closing) for slot in slots]
+        # Fiecare facilitate are programul ei (KAN-82): se citesc blocările din
+        # toată fereastra zilei, apoi fiecare rând se taie la programul facilității.
+        entries: list[ScheduleEntry] = []
+        if facilities:
+            opening = datetime.combine(day, min(f.opening_time for f in facilities))
+            closing = datetime.combine(day, max(f.closing_time for f in facilities))
+            for slot in self.blocked_slots.list_between(opening, closing):
+                entry = self._entry(slot, by_id.get(slot.facility_id), day)
+                if entry is not None:
+                    entries.append(entry)
 
         return AdminScheduleOut(
             date=day,
@@ -96,14 +100,17 @@ class ScheduleService:
 
     # ---------- rândurile tabelului ----------
     def _entry(
-        self,
-        slot: BlockedSlot,
-        names: dict[int, str],
-        opening: datetime,
-        closing: datetime,
-    ) -> ScheduleEntry:
-        """Rândul unui interval blocat, tăiat la programul zilei (o închidere de
-        mai multe zile apare în fiecare zi, de la deschidere la închidere)."""
+        self, slot: BlockedSlot, facility: Facility | None, day: date
+    ) -> ScheduleEntry | None:
+        """Rândul unui interval blocat, tăiat la programul facilității în ziua
+        aleasă (o închidere de mai multe zile apare în fiecare zi, de la deschidere
+        la închidere). `None` dacă blocarea nu atinge programul facilității."""
+        if facility is None:
+            return None
+        opening = datetime.combine(day, facility.opening_time)
+        closing = datetime.combine(day, facility.closing_time)
+        if slot.start_time >= closing or slot.end_time <= opening:
+            return None
         if slot.activity_id is not None:
             activity = self.db.get(UniversityActivity, slot.activity_id)
             course = activity.type == ActivityType.COURSE
@@ -125,7 +132,7 @@ class ScheduleService:
             end_time=min(slot.end_time, closing),
             title=title,
             facility_id=slot.facility_id,
-            facility_name=names.get(slot.facility_id, ""),
+            facility_name=facility.name,
             source=source,
             block_type=block_type,
             activity_id=slot.activity_id,

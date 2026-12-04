@@ -67,12 +67,17 @@ def database_schema():
     with psycopg.connect(dsn, autocommit=True) as conn:
         for script in ("schema.sql", "seed.sql"):
             conn.execute((ROOT / "database" / script).read_text(encoding="utf-8"))
+        # Copia facilităților din seed: `clean_bookings` le readuce la aceste valori
+        # după testele care le modifică (KAN-82).
+        conn.execute("DROP TABLE IF EXISTS test_seed_facilities")
+        conn.execute("CREATE TABLE test_seed_facilities AS SELECT * FROM facilities")
 
 
 @pytest.fixture(autouse=True)
 def clean_bookings():
     """Fiecare test pornește fără rezervări, blocări, activități, incidente sau
-    intrări în jurnal, cu facilitățile active.
+    intrări în jurnal, cu facilitățile din seed (active, cu valorile inițiale;
+    cele adăugate de teste se șterg).
 
     TRUNCATE nu declanșează triggerul care protejează jurnalul (acela e pe rând).
     """
@@ -84,7 +89,22 @@ def clean_bookings():
                 "RESTART IDENTITY CASCADE"
             )
         )
-        db.execute(text("UPDATE facilities SET is_active = true"))
+        db.execute(
+            text(
+                "DELETE FROM facilities "
+                "WHERE id NOT IN (SELECT id FROM test_seed_facilities)"
+            )
+        )
+        db.execute(
+            text(
+                "UPDATE facilities f SET name = s.name, type = s.type, "
+                "capacity = s.capacity, location = s.location, "
+                "description = s.description, image_url = s.image_url, "
+                "sports = s.sports, amenities = s.amenities, "
+                "opening_time = s.opening_time, closing_time = s.closing_time, "
+                "is_active = true FROM test_seed_facilities s WHERE f.id = s.id"
+            )
+        )
         db.execute(
             text("UPDATE users SET access_status = 'active', last_login_at = NULL")
         )
@@ -107,6 +127,9 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr("app.routers.admin_bookings_router.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.services.admin_user_service.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.routers.admin_users_router.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr(
+        "app.services.admin_facility_service.now_local", lambda: FAKE_NOW
+    )
 
 
 @pytest.fixture

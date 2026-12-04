@@ -35,6 +35,9 @@ _TYPE_LABELS = {
     AuditEventType.FACILITY_REOPENED: "Facilitate redeschisă",
     AuditEventType.USER_ACCESS_CHANGED: "Acces modificat",
     AuditEventType.USER_PROFILE_VIEWED: "Profil consultat",
+    AuditEventType.FACILITY_CREATED: "Facilitate adăugată",
+    AuditEventType.FACILITY_UPDATED: "Facilitate actualizată",
+    AuditEventType.FACILITY_DEACTIVATED: "Facilitate dezactivată",
 }
 
 _CANCELLED_BY = {

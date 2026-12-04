@@ -23,7 +23,6 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.time import now_local, to_local_naive
 from app.models import (
@@ -114,7 +113,6 @@ class ActivityService:
         self.facilities = FacilityRepository(db)
         self.booking_rules = BookingService(db)
         self.audit = AuditService(db)
-        self.settings = get_settings()
 
     # ---------- citire ----------
     def get(self, activity_id: int) -> UniversityActivity:
@@ -156,7 +154,7 @@ class ActivityService:
         se suprapune „cu ea însăși” și se aplică regulile de editare."""
         existing = self.get(activity_id) if activity_id is not None else None
         facility = self._facility(body.facility_id, lock=False)
-        plan = self._plan(body, existing=existing)
+        plan = self._plan(body, facility, existing=existing)
         conflicts = self._conflicts(
             facility.id, self._intervals(plan, plan.dates), activity_id
         )
@@ -188,7 +186,7 @@ class ActivityService:
     # ---------- creare ----------
     def create(self, admin: User, body: ActivityCreate) -> UniversityActivity:
         facility = self._facility(body.facility_id, lock=True)
-        plan = self._plan(body)
+        plan = self._plan(body, facility)
         conflicts = self._conflicts(facility.id, self._intervals(plan, plan.dates))
         self._ensure_publishable(conflicts, body.resolve_conflicts)
 
@@ -237,7 +235,7 @@ class ActivityService:
                 code="ACTIVITY_CANCELLED",
             )
         facility = self._facility(body.facility_id, lock=True)
-        plan = self._plan(body, existing=activity)
+        plan = self._plan(body, facility, existing=activity)
         now = now_local()
         slots = self.blocked_slots.list_for_activity(activity.id)
 
@@ -354,10 +352,13 @@ class ActivityService:
         return facility
 
     def _plan(
-        self, body: ActivityCreate, existing: UniversityActivity | None = None
+        self,
+        body: ActivityCreate,
+        facility: Facility,
+        existing: UniversityActivity | None = None,
     ) -> Plan:
-        """Validează intervalul și repetarea; întoarce zilele aparițiilor."""
-        s = self.settings
+        """Validează intervalul (în programul facilității) și repetarea; întoarce
+        zilele aparițiilor."""
         start, end = to_local_naive(body.start_time), to_local_naive(body.end_time)
         on_the_hour = all(
             (t.minute, t.second, t.microsecond) == (0, 0, 0) for t in (start, end)
@@ -366,12 +367,12 @@ class ActivityService:
             not on_the_hour
             or start.date() != end.date()
             or end <= start
-            or start.time() < s.opening_time
-            or end.time() > s.closing_time
+            or start.time() < facility.opening_time
+            or end.time() > facility.closing_time
         ):
             raise UnprocessableError(
                 "Intervalul trebuie să fie în aceeași zi, la ore fixe, între "
-                f"{s.opening_time:%H:%M} și {s.closing_time:%H:%M}.",
+                f"{facility.opening_time:%H:%M} și {facility.closing_time:%H:%M}.",
                 code="INVALID_TIME_RANGE",
             )
 

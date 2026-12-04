@@ -1,8 +1,8 @@
 """Acces la tabela `blocked_slots`."""
 
-from datetime import datetime
+from datetime import datetime, time
 
-from sqlalchemy import select
+from sqlalchemy import Time, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import BlockedSlot
@@ -102,3 +102,24 @@ class BlockedSlotRepository:
         """Eliberează intervalul (de exemplu o apariție anulată a unei activități)."""
         self.db.delete(slot)
         self.db.flush()
+
+    def count_activities_outside_hours(
+        self, facility_id: int, now: datetime, opening: time, closing: time
+    ) -> int:
+        """Câte apariții neîncheiate ale activităților USV (cursuri, evenimente) ies
+        din programul [opening, closing] al facilității (KAN-82). Închiderile de
+        mentenanță pot ține mai multe zile, deci nu contează aici."""
+        return (
+            self.db.scalar(
+                select(func.count()).where(
+                    BlockedSlot.facility_id == facility_id,
+                    BlockedSlot.activity_id.is_not(None),
+                    BlockedSlot.end_time > now,
+                    or_(
+                        cast(BlockedSlot.start_time, Time) < opening,
+                        cast(BlockedSlot.end_time, Time) > closing,
+                    ),
+                )
+            )
+            or 0
+        )

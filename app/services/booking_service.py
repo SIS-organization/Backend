@@ -221,13 +221,11 @@ class BookingService:
                 "Rezervarea trebuie să înceapă la o oră fixă (ex. 10:00).",
                 code="INVALID_TIME_RANGE",
             )
-        if (
-            start.date() != end.date()
-            or start.time() < s.opening_time
-            or end.time() > s.closing_time
-        ):
+        # Programul este al fiecărei facilități (KAN-82): se verifică în
+        # `_ensure_slot_available`, după ce facilitatea este citită.
+        if start.date() != end.date():
             raise UnprocessableError(
-                f"Programul este {s.opening_time:%H:%M}–{s.closing_time:%H:%M}.",
+                "Rezervarea trebuie să înceapă și să se termine în aceeași zi.",
                 code="OUTSIDE_OPENING_HOURS",
             )
         if start < now_local():
@@ -247,6 +245,12 @@ class BookingService:
         facility = self.facilities.get_for_update(facility_id)
         if facility is None:
             raise NotFoundError(f"Facilitatea {facility_id} nu există.")
+        if start.time() < facility.opening_time or end.time() > facility.closing_time:
+            raise UnprocessableError(
+                f"Programul pentru {facility.name} este "
+                f"{facility.opening_time:%H:%M}–{facility.closing_time:%H:%M}.",
+                code="OUTSIDE_OPENING_HOURS",
+            )
         if not facility.is_active:
             raise ConflictError(
                 f"{facility.name} nu este disponibilă momentan.",

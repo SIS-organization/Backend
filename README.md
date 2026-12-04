@@ -20,8 +20,9 @@ Aplicația de bază cu **operații CRUD pentru entitatea `Booking`**.
    pe rând, `database/schema.sql` și `database/seed.sql`.
    Dacă ai deja baza creată și vrei să păstrezi datele, rulează doar scripturile din
    `database/migrations/`, în ordinea datei din nume (de exemplu `2026-11-19_booking_cancellation.sql`,
-   care adaugă motivul și autorul anulării, `2026-12-03_admin_tables.sql`, cu tabelele pentru administrare, sau
-   `2026-12-04_user_access.sql`, cu starea accesului utilizatorilor).
+   care adaugă motivul și autorul anulării, `2026-12-03_admin_tables.sql`, cu tabelele pentru administrare,
+   `2026-12-04_user_access.sql`, cu starea accesului utilizatorilor, sau `2026-12-04_facility_admin.sql`, cu
+   sporturile, dotările și programul fiecărei facilități).
 3. **Configurare** — copiază `.env.example` ca `.env`, pune parola ta de PostgreSQL și
    o cheie secretă pentru JWT (**obligatorie**, minim 32 de caractere; fără ea aplicația nu pornește):
    ```
@@ -330,7 +331,7 @@ este un rând în `blocked_slots` (cu `activity_id`), deci intervalul **nu mai p
 
 Reguli:
 
-- intervalul este în aceeași zi, la ore fixe, în programul bazei (08:00–21:00) și nu a început → altfel `422 INVALID_TIME_RANGE`;
+- intervalul este în aceeași zi, la ore fixe, în programul facilității (KAN-82) și nu a început → altfel `422 INVALID_TIME_RANGE`;
 - repetarea `weekly` cere `until` (cel puțin ziua primei apariții, cel mult 26 de săptămâni) → altfel `422 INVALID_RECURRENCE`;
   aparițiile sunt în aceeași zi a săptămânii, până la `until` inclusiv;
 - suprapunere cu altă activitate sau cu o blocare de mentenanță → `409 ACTIVITY_OVERLAPS_ACTIVITY` (nu se poate forța);
@@ -401,11 +402,72 @@ Doar administratori.
 Bază de date existentă: rulează `database/migrations/2026-12-04_user_access.sql` (adaugă `access_status` și
 `last_login_at` în `users`; toate conturile existente devin `active`).
 
+### Administrarea facilităților (KAN-82)
+
+Doar administratori. Răspunsul de la creare și editare este `Facility` (aceeași formă ca în `GET /facilities`).
+
+| Endpoint | Ce face |
+|---|---|
+| `POST /admin/facilities` | adaugă o facilitate (`201`, `Facility`) |
+| `PUT /admin/facilities/{id}` | o actualizează (`200`, `Facility`) |
+| `DELETE /admin/facilities/{id}` | o dezactivează – „soft delete” (`204`) |
+
+Corpul (`FacilityWrite` din Swagger):
+
+```json
+{
+  "name": "Teren de tenis",
+  "description": "Două terenuri cu zgură",
+  "campus": "Campus USV",
+  "imageUrl": "https://usv.ro/img/tenis.jpg",
+  "sports": ["tennis"],
+  "amenities": ["changing_rooms", "floodlights"],
+  "openingTime": "09:00",
+  "closingTime": "18:00",
+  "capacity": 2
+}
+```
+
+- `name` 2–100 caractere, **unic** fără să conteze literele mari, diacriticele sau spațiile („sala de sport” =
+  „Sală de sport”, inclusiv față de o facilitate dezactivată) → altfel `409 FACILITY_NAME_TAKEN`; `sports` cel puțin
+  unul, `amenities` opțional (codurile din Swagger; un cod repetat contează o dată); `openingTime` / `closingTime` la
+  ore fixe (`HH:00`), închiderea după deschidere; `description` max. 500; `campus` (implicit „Campus USV”);
+  `imageUrl` doar `http` / `https`, max. 500. `capacity` (1–50) este o extensie (nu e în Swagger): câte rezervări
+  simultane acceptă facilitatea; implicit 1 la creare, iar la `PUT` lipsa ei o păstrează. Câmpurile necunoscute
+  (ex. `isActive`, `id`, `type`) și caracterele de control în texte → `400`.
+- `type` (intern) se deduce din primul sport: `football` → `football_field`, `fitness` → `gym`, `swimming` →
+  `swimming_pool`, celelalte → `sports_hall`.
+- `PUT` înlocuiește câmpurile din Swagger: un câmp opțional lipsă se golește (`campus` revine la valoarea
+  implicită). Fără nicio schimbare, răspunsul este `200` și nu se scrie nimic în jurnal.
+- **Programul** este acum al fiecărei facilități (până acum era 08:00–21:00 pentru toate) și se aplică la rezervări,
+  lista de așteptare, calendar, „următorul interval liber”, activitățile USV și orarul zilei. Nu poate fi micșorat
+  peste rezervări active sau apariții ale activităților USV care nu s-au încheiat → `409 FACILITY_HOURS_CONFLICT`
+  (`extensions`: `affectedBookings`, `affectedActivities`).
+- **Capacitatea** nu poate scădea sub cel mai mare număr de rezervări active dintr-un interval →
+  `409 FACILITY_CAPACITY_CONFLICT` (`extensions.maxConcurrentBookings`). Când crește, locurile noi se oferă întâi
+  celor din lista de așteptare.
+- **Dezactivarea**: rândul rămâne în baza de date (`is_active = false`), deci rezervările, activitățile,
+  închiderile și jurnalul care îl folosesc rămân în istoric; facilitatea apare `closed` în catalog și în orar, `POST /bookings` o refuză
+  (`409 FACILITY_UNDER_MAINTENANCE`), iar lista de așteptare (`409 WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`). Dacă are rezervări active care
+  nu s-au încheiat (inclusiv una în desfășurare) → `409 FACILITY_HAS_FUTURE_BOOKINGS` (`extensions.futureBookings`):
+  acestea se anulează întâi (anulare administrativă sau închidere de mentenanță), ca utilizatorii să fie anunțați.
+  Intrările deschise din lista de așteptare se închid (`expired`). A doua oară → `409 FACILITY_ALREADY_INACTIVE`.
+  O facilitate dezactivată se poate încă edita.
+- Siguranță: verificarea numelui și salvarea rulează sub o blocare PostgreSQL (`pg_advisory_xact_lock`), iar
+  facilitatea este blocată (`SELECT … FOR UPDATE`) cât timp se verifică și se modifică – o rezervare simultană
+  așteaptă și vede noua stare. Id-ul din cale trebuie să fie un număr între 1 și 2 147 483 647 (altfel `400`).
+- Jurnal (în aceeași tranzacție): `facility_created`, `facility_updated` (cu schimbările, ex. „Program: 08:00–21:00 →
+  09:00–18:00; Capacitate: 1 → 2”) și `facility_deactivated`, toate cu referința `FAC-{id}`. Cele trei tipuri sunt
+  noi față de `AuditEventType` din Swagger.
+
+Bază de date existentă: rulează `database/migrations/2026-12-04_facility_admin.sql` (adaugă descrierea, imaginea,
+sporturile, dotările și programul în `facilities`, cu valorile afișate până acum, și cele trei tipuri noi în jurnal).
+
 ### Orarul universitar al zilei (KAN-79)
 
 Doar administratori. `GET /admin/schedule?date=YYYY-MM-DD&facilityId=` (`date` obligatoriu) – doar citire:
 
-- `entries`: rândurile tabelului „Orarul universitar”, din `blocked_slots`, tăiate la programul zilei (08:00–21:00),
+- `entries`: rândurile tabelului „Orarul universitar”, din `blocked_slots`, tăiate la programul fiecărei facilități,
   în ordinea orei: aparițiile activităților USV (`course` / `event`, cu `activityId`, sursa „Curs universitar ·
   organizator”) și închiderile de mentenanță (`repair` pentru reparații și defecțiuni, altfel `maintenance`, cu
   `incidentId`, sursa „Incident INC-…”). O închidere de mai multe zile apare în fiecare zi; una redeschisă anticipat
@@ -538,6 +600,9 @@ Ce se înregistrează acum:
 | notificările redeschiderii | `notification_sent` | sistemul |
 | suspendare / reactivare (`PATCH /admin/users/{id}/access`) | `user_access_changed` | administratorul |
 | consultarea unui profil (`GET /admin/users/{id}`) | `user_profile_viewed` | administratorul |
+| facilitate nouă (`POST /admin/facilities`) | `facility_created` | administratorul |
+| facilitate modificată (`PUT /admin/facilities/{id}`) | `facility_updated` (+ `notification_sent` pentru ofertele din lista de așteptare) | administratorul |
+| facilitate dezactivată (`DELETE /admin/facilities/{id}`) | `facility_deactivated` | administratorul |
 
 Garanții:
 
@@ -549,7 +614,7 @@ Garanții:
 
 ### Reguli de rezervare
 
-- exact 60 de minute, începând la oră fixă, în programul 08:00–21:00;
+- exact 60 de minute, începând la oră fixă, în programul facilității (implicit 08:00–21:00, KAN-82);
 - nu se rezervă în trecut;
 - o facilitate acceptă maximum `capacity` rezervări simultane (Bazin = 4);
 - intervalele blocate (curs, eveniment, mentenanță) nu pot fi rezervate;
@@ -565,7 +630,7 @@ Format RFC 7807 (`application/problem+json`) cu câmpul `code`:
 | 401 | `UNAUTHORIZED` |
 | 403 | `FORBIDDEN`, `ACCOUNT_SUSPENDED` |
 | 404 | `NOT_FOUND` |
-| 409 | `ADMIN_ACCESS_PROTECTED`, `ACCOUNT_UNVERIFIED`, `ACCESS_UNCHANGED`, `BOOKING_NOT_ACTIVE`, `INCIDENT_OVERLAP`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
+| 409 | `FACILITY_NAME_TAKEN`, `FACILITY_HOURS_CONFLICT`, `FACILITY_CAPACITY_CONFLICT`, `FACILITY_HAS_FUTURE_BOOKINGS`, `FACILITY_ALREADY_INACTIVE`, `ADMIN_ACCESS_PROTECTED`, `ACCOUNT_UNVERIFIED`, `ACCESS_UNCHANGED`, `BOOKING_NOT_ACTIVE`, `INCIDENT_OVERLAP`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ACTIVITY_CANCELLED`, `ACTIVITY_ALREADY_ENDED`, `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
 | 422 | `CONFIRMATION_REQUIRED`, `SAFETY_CONFIRMATION_REQUIRED`, `INVALID_RECURRENCE`, `ACTIVITY_ALREADY_STARTED`, `INVALID_TIME_RANGE`, `OUTSIDE_OPENING_HOURS`, `SLOT_IN_THE_PAST`, `CANCELLATION_WINDOW_EXPIRED`, `MODIFICATION_WINDOW_EXPIRED` |
 
 ## Structura
@@ -589,7 +654,7 @@ Fluxul unei cereri: **router → service → repository → model**.
 
 - Id-urile sunt numere întregi (în Swagger: UUID).
 - Facilitatea are `type` și `capacity` (4 culoare la bazin); intervalele din calendar au `capacity` și `freeSpots`.
-- `sports` și `amenities` sunt deduse din tipul facilității (`app/services/facility_catalog.py`).
+- `sports`, `amenities`, `description`, `imageUrl` și programul se păstrează pe fiecare facilitate (KAN-82); codurile și etichetele sunt în `app/services/facility_catalog.py`. O facilitate dezactivată nu se poate reactiva din API (Swagger nu are un endpoint pentru asta).
 - Statusurile rezervării sunt `confirmed`, `cancelled`, `completed`. Cota lunară (`/users/me/quota`) și eliberarea anticipată nu sunt implementate încă, deci `quotaRestored` este mereu `false`, iar `usesIncludedQuota` nu este returnat. Când se implementează cota, rezervările cu `replaced_booking_id` sunt mutări (nu consumă o rezervare în plus). Notificările se salvează în `notifications`, dar endpoint-ul `/notifications` vine cu Epic 8. Lista de așteptare nu are încă statusul intermediar `awaiting_transfer` din Swagger: acceptarea se face într-o singură tranzacție. QR-ul și plățile au fost scoase din proiect (la fel în Swagger-ul actualizat).
 - Anularea salvează motivul (`cancelReason`, max. 300 de caractere, opțional) și autorul (`cancelledBy`: `user` sau `administrator`) în coloanele `cancel_reason` și `cancelled_by` din `bookings`. `canReleaseEarly`, `replacedBookingId` și `quotaRefunded` nu sunt returnate.
 - `PATCH /users/me` modifică numele (nu există coloană pentru `mobileNumber`); `GET /users/me` nu returnează `faculty`, `department`, `campus`, `mobileNumber`.
