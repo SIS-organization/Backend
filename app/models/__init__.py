@@ -1,5 +1,6 @@
 """Importăm toate modelele, ca SQLAlchemy să le cunoască."""
 
+from app.models.admin_preferences import AdminPreferences
 from app.models.audit_log import AuditLogEntry
 from app.models.blocked_slot import BlockedSlot
 from app.models.booking import Booking
@@ -28,6 +29,7 @@ from app.models.waitlist_entry import WaitlistEntry
 
 __all__ = [
     "AccessStatus",
+    "AdminPreferences",
     "ActivityStatus",
     "ActivityType",
     "AuditEventType",

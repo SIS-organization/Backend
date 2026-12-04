@@ -19,6 +19,8 @@ from app.routers import (
     admin_bookings_router,
     admin_facilities_router,
     admin_incidents_router,
+    admin_preferences_router,
+    admin_reports_router,
     admin_schedule_router,
     admin_users_router,
 )
@@ -37,6 +39,8 @@ router.include_router(admin_schedule_router.router)  # KAN-79: /admin/schedule
 router.include_router(admin_bookings_router.router)
 router.include_router(admin_users_router.router)  # KAN-81: /admin/users
 router.include_router(admin_facilities_router.router)  # KAN-82: /admin/facilities
+router.include_router(admin_reports_router.router)  # KAN-83: /admin/reports
+router.include_router(admin_preferences_router.router)  # KAN-83: /admin/me/preferences
 
 fallback_router = APIRouter(
     prefix="/admin", dependencies=[Depends(require_admin)], include_in_schema=False

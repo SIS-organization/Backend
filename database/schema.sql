@@ -7,7 +7,7 @@
 -- Toate orele se păstrează ca timp local (Europe/Bucharest), fără fus orar.
 -- =====================================================================
 
-DROP TABLE IF EXISTS audit_log, notifications, waitlist_entries, waitlist_notifications,
+DROP TABLE IF EXISTS admin_preferences, audit_log, notifications, waitlist_entries, waitlist_notifications,
                      blocked_slots, incidents, university_activities,
                      bookings, facilities, users CASCADE;
 DROP TYPE IF EXISTS user_role, facility_type, booking_status, block_reason, cancellation_source,
@@ -50,7 +50,8 @@ CREATE TYPE audit_event_type AS ENUM ('maintenance_closure', 'booking_cancelled'
                                       'activity_created', 'activity_updated', 'activity_cancelled',
                                       'facility_reopened', 'user_access_changed',
                                       'user_profile_viewed', 'facility_created',
-                                      'facility_updated', 'facility_deactivated');
+                                      'facility_updated', 'facility_deactivated',
+                                      'preferences_updated');
 
 -- ---------- Actualizare automată a coloanei updated_at ----------
 CREATE FUNCTION set_updated_at() RETURNS trigger AS $$
@@ -299,6 +300,18 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- ---------- admin_preferences ----------
+-- Preferințele contului de administrator (KAN-83; Swagger: AdminPreferences).
+-- Un rând per administrator, creat la prima salvare; fără rând = valorile implicite.
+CREATE TABLE admin_preferences (
+    user_id                           integer   PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    email_incidents_and_cancellations boolean   NOT NULL DEFAULT true,
+    in_app_notifications              boolean   NOT NULL DEFAULT true,
+    daily_activity_report             boolean   NOT NULL DEFAULT false,
+    created_at                        timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
+    updated_at                        timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest')
+);
+
 -- ---------- Triggere pentru updated_at ----------
 CREATE TRIGGER trg_users_updated_at                  BEFORE UPDATE ON users                  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_facilities_updated_at             BEFORE UPDATE ON facilities             FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -308,4 +321,5 @@ CREATE TRIGGER trg_waitlist_entries_updated_at       BEFORE UPDATE ON waitlist_e
 CREATE TRIGGER trg_notifications_updated_at          BEFORE UPDATE ON notifications          FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_university_activities_updated_at  BEFORE UPDATE ON university_activities  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_incidents_updated_at              BEFORE UPDATE ON incidents              FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER trg_admin_preferences_updated_at      BEFORE UPDATE ON admin_preferences      FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_audit_log_append_only             BEFORE UPDATE OR DELETE ON audit_log    FOR EACH ROW EXECUTE FUNCTION prevent_audit_log_change();

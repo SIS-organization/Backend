@@ -21,8 +21,9 @@ Aplicația de bază cu **operații CRUD pentru entitatea `Booking`**.
    Dacă ai deja baza creată și vrei să păstrezi datele, rulează doar scripturile din
    `database/migrations/`, în ordinea datei din nume (de exemplu `2026-11-19_booking_cancellation.sql`,
    care adaugă motivul și autorul anulării, `2026-12-03_admin_tables.sql`, cu tabelele pentru administrare,
-   `2026-12-04_user_access.sql`, cu starea accesului utilizatorilor, sau `2026-12-04_facility_admin.sql`, cu
-   sporturile, dotările și programul fiecărei facilități).
+   `2026-12-04_user_access.sql`, cu starea accesului utilizatorilor, `2026-12-04_facility_admin.sql`, cu
+   sporturile, dotările și programul fiecărei facilități, sau `2026-12-04_reports_preferences.sql`, cu
+   preferințele administratorilor).
 3. **Configurare** — copiază `.env.example` ca `.env`, pune parola ta de PostgreSQL și
    o cheie secretă pentru JWT (**obligatorie**, minim 32 de caractere; fără ea aplicația nu pornește):
    ```
@@ -463,6 +464,34 @@ Corpul (`FacilityWrite` din Swagger):
 Bază de date existentă: rulează `database/migrations/2026-12-04_facility_admin.sql` (adaugă descrierea, imaginea,
 sporturile, dotările și programul în `facilities`, cu valorile afișate până acum, și cele trei tipuri noi în jurnal).
 
+### Rapoarte și preferințele administratorului (KAN-83)
+
+Doar administratori.
+
+| Endpoint | Ce face |
+|---|---|
+| `GET /admin/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD&facilityId=` | raportul de activitate (`ReportSummary`) |
+| `GET /admin/reports/export?from=&to=&facilityId=&format=csv` | același raport, CSV pentru Excel (`Cache-Control: no-store`); `pdf` și `xlsx` nu sunt implementate încă (`400`) |
+| `GET /admin/me/preferences` | preferințele administratorului autentificat (`AdminPreferences`) |
+| `PUT /admin/me/preferences` | le salvează (`AdminPreferences`) |
+
+- Raportul conține **doar numere agregate**, fără nume sau alte date personale. O rezervare intră în perioadă după
+  ziua în care începe (ora locală, capetele incluse): `upcomingConfirmed` = active neîncheiate (și cele în
+  desfășurare), `completed` = încheiate, `cancelled` = anulate, iar `registered` = suma lor. `byFacility` are câte un
+  rând pentru fiecare facilitate activă (cele dezactivate doar dacă au rezervări în perioadă). `maintenance` =
+  închiderile care încep în perioadă, cu rezervările anulate, cotele restituite și utilizatorii anunțați la
+  confirmarea lor.
+- `from` și `to` sunt obligatorii; `to` înaintea lui `from` sau mai mult de 366 de zile → `400`; `facilityId`
+  inexistent → `404`. La export, `format` este obligatoriu (`csv`).
+- Preferințele: `emailIncidentsAndCancellations`, `inAppNotifications`, `dailyActivityReport` (implicit `true`,
+  `true`, `false` până la prima salvare). `PUT` cere toate trei, doar `true` / `false`; câmpurile necunoscute → `400`.
+  Fiecare administrator vede și schimbă doar preferințele lui (id-ul vine din token). O schimbare se scrie în jurnal
+  (`preferences_updated`, referința `U-{id}`); aceleași valori nu se mai scriu. Deocamdată preferințele doar se
+  păstrează: trimiterea alertelor pe e-mail și a raportului zilnic ține de livrarea notificărilor (Epic 8).
+
+Bază de date existentă: rulează `database/migrations/2026-12-04_reports_preferences.sql` (tabela
+`admin_preferences` și tipul `preferences_updated` în jurnal), după `2026-12-04_facility_admin.sql`.
+
 ### Orarul universitar al zilei (KAN-79)
 
 Doar administratori. `GET /admin/schedule?date=YYYY-MM-DD&facilityId=` (`date` obligatoriu) – doar citire:
@@ -603,6 +632,7 @@ Ce se înregistrează acum:
 | facilitate nouă (`POST /admin/facilities`) | `facility_created` | administratorul |
 | facilitate modificată (`PUT /admin/facilities/{id}`) | `facility_updated` (+ `notification_sent` pentru ofertele din lista de așteptare) | administratorul |
 | facilitate dezactivată (`DELETE /admin/facilities/{id}`) | `facility_deactivated` | administratorul |
+| preferințe salvate (`PUT /admin/me/preferences`), doar dacă s-a schimbat ceva | `preferences_updated` | administratorul |
 
 Garanții:
 

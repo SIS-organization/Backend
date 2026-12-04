@@ -38,6 +38,7 @@ _TYPE_LABELS = {
     AuditEventType.FACILITY_CREATED: "Facilitate adăugată",
     AuditEventType.FACILITY_UPDATED: "Facilitate actualizată",
     AuditEventType.FACILITY_DEACTIVATED: "Facilitate dezactivată",
+    AuditEventType.PREFERENCES_UPDATED: "Preferințe actualizate",
 }
 
 _CANCELLED_BY = {

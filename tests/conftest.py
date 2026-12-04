@@ -75,17 +75,18 @@ def database_schema():
 
 @pytest.fixture(autouse=True)
 def clean_bookings():
-    """Fiecare test pornește fără rezervări, blocări, activități, incidente sau
-    intrări în jurnal, cu facilitățile din seed (active, cu valorile inițiale;
-    cele adăugate de teste se șterg).
+    """Fiecare test pornește fără rezervări, blocări, activități, incidente,
+    preferințe salvate sau intrări în jurnal, cu facilitățile din seed (active,
+    cu valorile inițiale; cele adăugate de teste se șterg).
 
     TRUNCATE nu declanșează triggerul care protejează jurnalul (acela e pe rând).
     """
     with SessionLocal() as db:
         db.execute(
             text(
-                "TRUNCATE audit_log, notifications, waitlist_entries, bookings, "
-                "blocked_slots, incidents, university_activities "
+                "TRUNCATE admin_preferences, audit_log, notifications, "
+                "waitlist_entries, bookings, blocked_slots, incidents, "
+                "university_activities "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -130,6 +131,7 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr(
         "app.services.admin_facility_service.now_local", lambda: FAKE_NOW
     )
+    monkeypatch.setattr("app.services.report_service.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

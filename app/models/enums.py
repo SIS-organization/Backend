@@ -143,6 +143,8 @@ class AuditEventType(str, enum.Enum):
     FACILITY_CREATED = "facility_created"
     FACILITY_UPDATED = "facility_updated"
     FACILITY_DEACTIVATED = "facility_deactivated"
+    # KAN-83: preferințele contului de administrator (valoare nouă față de Swagger).
+    PREFERENCES_UPDATED = "preferences_updated"
 
 
 def pg_enum(enum_class: type[enum.Enum], name: str) -> SAEnum:
