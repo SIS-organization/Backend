@@ -56,7 +56,8 @@ CREATE TYPE audit_event_type AS ENUM ('maintenance_closure', 'booking_cancelled'
                                       'user_profile_viewed', 'facility_created',
                                       'facility_updated', 'facility_deactivated',
                                       'preferences_updated', 'payment_succeeded',
-                                      'payment_failed', 'payment_refunded');
+                                      'payment_failed', 'payment_refunded',
+                                      'booking_released_early');
 -- Plățile (Swagger: PaymentStatus, PriceTier): tariful unei rezervări și starea plății.
 CREATE TYPE price_tier     AS ENUM ('reduced', 'full');
 CREATE TYPE payment_status AS ENUM ('pending', 'succeeded', 'failed', 'expired', 'cancelled', 'refunded');

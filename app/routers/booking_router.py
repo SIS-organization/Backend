@@ -19,6 +19,7 @@ from app.schemas.booking import (
     BookingUpdate,
     CancelRequest,
     CancelResult,
+    ReleaseEarlyRequest,
 )
 from app.schemas.payment import PriceQuoteOut
 from app.services.booking_service import BookingService
@@ -145,3 +146,25 @@ def cancel_booking(
         waitlist_notified=notified,
         refund=PaymentService.present_refund(refund) if refund else None,
     )
+
+
+@router.post(
+    "/{booking_id}/release-early",
+    response_model=BookingOut,
+    summary="Eliberează anticipat restul intervalului",
+    description=(
+        "KAN-40: „Pleci la 18:30? Anunță eliberarea anticipată.” Doar în timpul unei "
+        "rezervări active și plătite; `releaseFrom` între acum și sfârșitul "
+        "rezervării (rotunjit la minut). Rezervarea nu se anulează și nu se "
+        "rambursează (`earlyReleasedAt`). Cei care au rezervare la aceeași facilitate "
+        "imediat după sunt anunțați că pot începe mai devreme. Erori: 422 "
+        "`BOOKING_NOT_IN_PROGRESS` / `INVALID_TIME_RANGE`, 409 `BOOKING_NOT_ACTIVE` / "
+        "`BOOKING_ALREADY_RELEASED` / `BOOKING_NOT_PAID`."
+    ),
+)
+def release_booking_early(
+    booking_id: int, body: ReleaseEarlyRequest, user: CurrentUser, db: DbSession
+) -> BookingOut:
+    service = BookingService(db)
+    booking, _ = service.release_early(user, booking_id, body.release_from)
+    return service.present(booking)

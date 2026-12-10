@@ -71,6 +71,7 @@ Toate endpoint-urile cer antetul `Authorization: Bearer <JWT>`, **în afară de*
 | GET | `/bookings/{id}` | Detalii rezervare |
 | PATCH | `/bookings/{id}` | Mută rezervarea în alt interval (nu e în Swagger) |
 | POST | `/bookings/{id}/cancel` | Anulează rezervarea (rămâne în istoric), rambursează plata și oferă locul listei de așteptare; răspuns `{booking, quotaRestored, waitlistNotified, refund}` |
+| POST | `/bookings/{id}/release-early` | Eliberează anticipat restul rezervării în desfășurare (KAN-40), cu `{"releaseFrom": "..."}`; vezi mai jos |
 | GET | `/waitlist?status=` | Intrările mele pe lista de așteptare (cu `position`) |
 | POST | `/waitlist` | Intră pe lista de așteptare a unui interval ocupat (201); `replaceBookingId` opțional = mutare |
 | GET | `/waitlist/{id}` | Detaliile unei intrări |
@@ -533,6 +534,23 @@ Doar administratori.
 Bază de date existentă: rulează `database/migrations/2026-12-10_notification_deliveries.sql` (tabela
 `notification_deliveries` și tipul `delivery_status`), după `2026-12-04_reports_preferences.sql`.
 
+### Eliberarea anticipată (KAN-40)
+
+`POST /bookings/{id}/release-early` cu `{"releaseFrom": "2030-01-07T09:30:00+02:00"}` – „Pleci la 18:30? Anunță
+eliberarea anticipată.”
+
+- Doar pentru o rezervare activă, plătită (sau gratuită) și **în desfășurare**; titularul sau un administrator.
+- `releaseFrom` este între acum și sfârșitul rezervării (secundele se ignoră); altfel `422 INVALID_TIME_RANGE`. Înainte
+  de început sau după sfârșit → `422 BOOKING_NOT_IN_PROGRESS`; anulată → `409 BOOKING_NOT_ACTIVE`; eliberată deja →
+  `409 BOOKING_ALREADY_RELEASED`; neplătită → `409 BOOKING_NOT_PAID`.
+- Rezervarea **nu** se anulează și **nu** se rambursează: rămâne în istoric (finalizată la sfârșitul intervalului), cu
+  `earlyReleasedAt`; `canReleaseEarly` arată dacă se poate elibera acum.
+- Cei care au rezervare la aceeași facilitate imediat după (ex. 10:00 după o rezervare 09:00–10:00) primesc notificarea
+  „Poți începe antrenamentul mai devreme.” Nu se creează nicio rezervare peste cea existentă (intervalele au 60 de
+  minute, deci restul de oră nu se poate rezerva separat). Intrare în jurnal: `booking_released_early`.
+
+Bază de date existentă: rulează `database/migrations/2026-12-10_release_early.sql` (tipul nou din jurnal).
+
 ### Plata rezervărilor (utilizatori)
 
 | Metodă | Cale | Descriere |
@@ -803,7 +821,7 @@ Fluxul unei cereri: **router → service → repository → model**.
 - Id-urile sunt numere întregi (în Swagger: UUID).
 - Facilitatea are `type` și `capacity` (4 culoare la bazin); intervalele din calendar au `capacity` și `freeSpots`.
 - `sports`, `amenities`, `description`, `imageUrl` și programul se păstrează pe fiecare facilitate (KAN-82); codurile și etichetele sunt în `app/services/facility_catalog.py`. O facilitate dezactivată nu se poate reactiva din API (Swagger nu are un endpoint pentru asta).
-- Statusurile rezervării în baza de date sunt `confirmed`, `cancelled`, `completed`; API-ul arată în plus `pending_payment` (rezervare confirmată în baza de date, dar încă neplătită). Eliberarea anticipată nu este implementată încă. Rezervările cu `replaced_booking_id` sunt mutări (păstrează tariful și plata, nu folosesc o rezervare la preț redus în plus). Notificările se salvează în `notifications`, dar endpoint-ul `/notifications` vine cu Epic 8. Lista de așteptare nu are încă statusul intermediar `awaiting_transfer` din Swagger: acceptarea se face într-o singură tranzacție. QR-ul a fost scos din proiect.
+- Statusurile rezervării în baza de date sunt `confirmed`, `cancelled`, `completed`; API-ul arată în plus `pending_payment` (rezervare confirmată în baza de date, dar încă neplătită). Rezervările cu `replaced_booking_id` sunt mutări (păstrează tariful și plata, nu folosesc o rezervare la preț redus în plus). Notificările se salvează în `notifications`, dar endpoint-ul `/notifications` vine cu Epic 8. Lista de așteptare nu are încă statusul intermediar `awaiting_transfer` din Swagger: acceptarea se face într-o singură tranzacție. QR-ul a fost scos din proiect.
 - Anularea salvează motivul (`cancelReason`, max. 300 de caractere, opțional) și autorul (`cancelledBy`: `user` sau `administrator`) în coloanele `cancel_reason` și `cancelled_by` din `bookings`. `canReleaseEarly`, `replacedBookingId` și `quotaRefunded` nu sunt returnate.
 - `PATCH /users/me` modifică numele (nu există coloană pentru `mobileNumber`); `GET /users/me` nu returnează `faculty`, `department`, `campus`, `mobileNumber`.
 - Autentificare: sunt implementate doar `/auth/sso/login` și `/auth/sso/callback` (cu SSO simulat). Lipsesc `/auth/refresh`, `/auth/logout` și login-ul extern (KAN-20). Răspunsul callback-ului are în plus `redirectTo` (ruta cerută la login).

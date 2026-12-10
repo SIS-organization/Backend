@@ -163,6 +163,8 @@ class AuditEventType(str, enum.Enum):
     PAYMENT_SUCCEEDED = "payment_succeeded"
     PAYMENT_FAILED = "payment_failed"
     PAYMENT_REFUNDED = "payment_refunded"
+    # KAN-40: eliberarea anticipată a restului unei rezervări.
+    BOOKING_RELEASED_EARLY = "booking_released_early"
 
 
 class PriceTier(str, enum.Enum):

@@ -23,9 +23,12 @@ from app.core.exceptions import (
 )
 from app.core.time import now_local, to_local_naive
 from app.models import (
+    AuditEventType,
     Booking,
     BookingStatus,
     Facility,
+    Notification,
+    NotificationCategory,
     Payment,
     PaymentStatus,
     User,
@@ -221,6 +224,10 @@ class BookingService:
             # O rezervare neplătită se poate anula oricând (nu s-a plătit nimic).
             can_cancel=unpaid
             or (cancellable_until is not None and now_local() <= cancellable_until),
+            can_release_early=active
+            and not unpaid
+            and booking.early_released_at is None
+            and booking.start_time <= now_local() < booking.end_time,
             early_released_at=booking.early_released_at,
             replaced_booking_id=booking.replaced_booking_id,
             created_at=booking.created_at,
@@ -304,6 +311,105 @@ class BookingService:
         )
         self.db.commit()
         return self._reload(booking.id), notified, refund
+
+    # ---------- KAN-40: eliberarea anticipată ----------
+    def release_early(
+        self, user: User, booking_id: int, release_from: datetime
+    ) -> tuple[Booking, int]:
+        """„Pleci la 18:30? Anunță eliberarea anticipată.”
+
+        Doar pentru o rezervare activă, plătită, în desfășurare și neeliberată încă;
+        `release_from` este între acum și sfârșitul rezervării (rotunjit la minut).
+        Rezervarea nu se anulează și nu se rambursează: rămâne în istoric și devine
+        „finalizată” la sfârșitul intervalului, cu `earlyReleasedAt`. Titularii
+        rezervărilor de la aceeași facilitate care încep imediat după primesc
+        vestea că pot începe mai devreme (nu se creează nicio rezervare peste cea
+        existentă). Întoarce rezervarea și câte persoane au fost anunțate.
+        """
+        booking = self.bookings.get_for_update(booking_id)
+        if booking is None:
+            raise NotFoundError(f"Rezervarea {booking_id} nu există.")
+        self._ensure_can_access(user, booking)
+        self._ensure_active(booking, code="BOOKING_NOT_ACTIVE")
+        if booking.early_released_at is not None:
+            raise ConflictError(
+                "Rezervarea a fost deja eliberată anticipat.",
+                code="BOOKING_ALREADY_RELEASED",
+            )
+        payment = self.payments.get_by_booking_for_update(booking.id)
+        if payment is not None and payment.status in OPEN_STATUSES:
+            raise ConflictError(
+                "Rezervarea nu este plătită, deci nu este în desfășurare.",
+                code="BOOKING_NOT_PAID",
+            )
+        now = now_local()
+        if not booking.start_time <= now < booking.end_time:
+            raise UnprocessableError(
+                "Eliberarea anticipată este posibilă doar în timpul rezervării.",
+                code="BOOKING_NOT_IN_PROGRESS",
+            )
+        moment = to_local_naive(release_from).replace(second=0, microsecond=0)
+        earliest = now.replace(second=0, microsecond=0)
+        if not (max(earliest, booking.start_time) <= moment < booking.end_time):
+            raise UnprocessableError(
+                f"Ora eliberării trebuie să fie între {earliest:%H:%M} și "
+                f"{booking.end_time:%H:%M}.",
+                code="INVALID_TIME_RANGE",
+            )
+
+        booking.early_released_at = moment
+        code = self.code(booking)
+        minutes = int((booking.end_time - moment).total_seconds() // 60)
+        notified = self._announce_early_start(booking, moment)
+        self.audit.record(
+            AuditEventType.BOOKING_RELEASED_EARLY,
+            "Eliberare anticipată",
+            actor_id=user.id,
+            description=(
+                f"{booking.facility.name} · liber de la {moment:%H:%M} până la "
+                f"{booking.end_time:%H:%M} ({minutes} min)"
+            ),
+            result=(
+                "1 persoană anunțată"
+                if notified == 1
+                else f"{notified} persoane anunțate"
+            ),
+            reference=code,
+            target_user_id=booking.user_id,
+            facility_id=booking.facility_id,
+        )
+        self.db.commit()
+        return self._reload(booking.id), notified
+
+    def _announce_early_start(self, booking: Booking, moment: datetime) -> int:
+        """Anunță titularii rezervărilor de la aceeași facilitate care încep la
+        sfârșitul acesteia că pot începe de la `moment` (fără commit). Întoarce
+        câte persoane au fost anunțate (o persoană are cel mult o rezervare într-un
+        interval la aceeași facilitate)."""
+        following = [
+            b
+            for b in self.bookings.list_active_overlapping(
+                booking.facility_id,
+                booking.end_time,
+                booking.end_time + timedelta(minutes=1),
+            )
+            if b.start_time == booking.end_time and b.user_id != booking.user_id
+        ]
+        for b in following:
+            self.db.add(
+                Notification(
+                    user_id=b.user_id,
+                    category=NotificationCategory.REMINDER,
+                    title="Poți începe antrenamentul mai devreme.",
+                    body=(
+                        f"{booking.facility.name} s-a eliberat de la "
+                        f"{moment:%H:%M}. Rezervarea ta {self.code(b)} începe la "
+                        f"{b.start_time:%H:%M}; poți veni mai devreme."
+                    ),
+                    booking_id=b.id,
+                )
+            )
+        return len(following)
 
     # ---------- reguli ----------
     def _validate_slot(self, start: datetime, end: datetime) -> None:

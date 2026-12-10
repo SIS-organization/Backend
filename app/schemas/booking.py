@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field, field_serializer
+from pydantic import ConfigDict, Field, field_serializer
 
 from app.core.time import to_api
 from app.models.enums import BookingStatus, CancellationSource, PriceTier, UserRole
@@ -46,6 +46,16 @@ class BookingUpdate(CamelModel):
     end_time: datetime
 
 
+class ReleaseEarlyRequest(CamelModel):
+    """Corpul pentru POST /bookings/{id}/release-early (KAN-40)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Momentul de la care se eliberează restul intervalului (în interiorul
+    # rezervării, cel mai devreme acum).
+    release_from: datetime
+
+
 class CancelRequest(CamelModel):
     """Corpul (opțional) pentru POST /bookings/{id}/cancel."""
 
@@ -74,6 +84,8 @@ class BookingOut(CamelModel):
     cancel_reason: str | None = None
     cancellable_until: datetime | None = None
     can_cancel: bool
+    # KAN-40: rezervarea este în desfășurare (plătită) și poate fi eliberată acum.
+    can_release_early: bool = False
     early_released_at: datetime | None = None
     # Setat când rezervarea a rezultat dintr-o mutare (lista de așteptare).
     replaced_booking_id: int | None = None

@@ -39,6 +39,10 @@ _TYPE_LABELS = {
     AuditEventType.FACILITY_UPDATED: "Facilitate actualizată",
     AuditEventType.FACILITY_DEACTIVATED: "Facilitate dezactivată",
     AuditEventType.PREFERENCES_UPDATED: "Preferințe actualizate",
+    AuditEventType.PAYMENT_SUCCEEDED: "Plată încasată",
+    AuditEventType.PAYMENT_FAILED: "Plată refuzată",
+    AuditEventType.PAYMENT_REFUNDED: "Plată rambursată",
+    AuditEventType.BOOKING_RELEASED_EARLY: "Eliberare anticipată",
 }
 
 _CANCELLED_BY = {
