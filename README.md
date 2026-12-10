@@ -496,6 +496,39 @@ Doar administratori.
 Bază de date existentă: rulează `database/migrations/2026-12-04_reports_preferences.sql` (tabela
 `admin_preferences` și tipul `preferences_updated` în jurnal), după `2026-12-04_facility_admin.sql`.
 
+### Livrarea notificărilor și reîncercarea (KAN-84)
+
+Doar administratori.
+
+| Endpoint | Ce face |
+|---|---|
+| `GET /admin/notification-deliveries?status=&channel=&date=YYYY-MM-DD&page=&pageSize=` | livrările alertelor (`NotificationDelivery`), cu `pendingRetryCount` |
+| `GET /admin/notification-deliveries/{id}` | detaliile unei livrări |
+| `POST /admin/notification-deliveries/{id}/retry` | „Reîncearcă acum”: o încercare imediată (`202`, livrarea actualizată) |
+
+- La o blocare (și la redeschiderea anticipată), fiecare notificare din aplicație primește câte o livrare pentru
+  fiecare canal extern ales în `notifyChannels` (`sms`, `email`, `push`; `in_app` este notificarea însăși). Livrările
+  se pun în coadă (`queued`) în aceeași tranzacție cu blocarea: dacă blocarea eșuează, nu pleacă nicio alertă.
+  Referința este codul rezervării anulate (`USV-…`) sau al intervenției (`INC-…`).
+- Un proces din fundal (pornit odată cu aplicația) trimite la fiecare 15 secunde livrările scadente. La eșec,
+  livrarea trece în `retrying`, cu `lastError` și `nextAttemptAt` peste 1, 5, 15, apoi 60 de minute; după 5 încercări
+  devine `failed` și apare în jurnal (`notification_failed`). Mai multe procese pot rula simultan
+  (`FOR UPDATE SKIP LOCKED`): o livrare nu se trimite de două ori.
+- `retry` înregistrează încercarea în jurnal (`notification_retried`, cu administratorul și rezultatul). O livrare deja
+  trimisă (`sent` / `delivered`) → `409 ALREADY_DELIVERED`; două apăsări simultane trimit o singură dată. O livrare
+  `failed` reîncercată fără succes rămâne `failed` (nu reintră singură în coadă). Retrimiterea nu schimbă nimic
+  altceva: blocarea, anulările și cotele restituite rămân cum au fost aplicate.
+- Lista arată întâi livrările care nu au ajuns la destinatar (`queued`, `retrying`, `failed`), apoi cele mai noi;
+  `pendingRetryCount` le numără indiferent de filtre. `date` = ziua creării (ora locală).
+- Furnizorii reali (gateway SMS, server SMTP, serviciu push) nu sunt încă integrați: trimiterea este simulată
+  (`app/services/notification_senders.py`) și reușește. Pentru o demonstrație a cozii, pune în `.env`
+  `NOTIFICATION_SIMULATED_FAILURES=["email"]`: livrările pe e-mail eșuează până scoți setarea. Alte setări:
+  `NOTIFICATION_MAX_ATTEMPTS` (implicit 5), `NOTIFICATION_WORKER_ENABLED` (implicit `true`; în teste `false`),
+  `NOTIFICATION_WORKER_INTERVAL_SECONDS` (implicit 15).
+
+Bază de date existentă: rulează `database/migrations/2026-12-10_notification_deliveries.sql` (tabela
+`notification_deliveries` și tipul `delivery_status`), după `2026-12-04_reports_preferences.sql`.
+
 ### Orarul universitar al zilei (KAN-79)
 
 Doar administratori. `GET /admin/schedule?date=YYYY-MM-DD&facilityId=` (`date` obligatoriu) – doar citire:

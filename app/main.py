@@ -1,5 +1,9 @@
 """Punctul de intrare al aplicației FastAPI."""
 
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
@@ -20,6 +24,7 @@ from app.routers import (
     user_router,
     waitlist_router,
 )
+from app.services import notification_worker
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -52,12 +57,30 @@ def _problem(
     )
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Pornește procesul care trimite alertele pe SMS / e-mail / push (KAN-84)
+    și îl oprește la închiderea aplicației. Dezactivat cu
+    NOTIFICATION_WORKER_ENABLED=false (ex. în teste)."""
+    task = None
+    if get_settings().notification_worker_enabled:
+        task = asyncio.create_task(notification_worker.run_forever())
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
         description="Rezervări pentru facilitățile sportive USV.",
+        lifespan=lifespan,
     )
 
     app.add_middleware(

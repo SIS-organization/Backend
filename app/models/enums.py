@@ -123,6 +123,16 @@ class IncidentStatus(str, enum.Enum):
     CLOSED = "closed"  # perioada s-a încheiat
 
 
+class DeliveryStatus(str, enum.Enum):
+    """Starea livrării unei alerte pe un canal extern (KAN-84; DeliveryStatus)."""
+
+    QUEUED = "queued"  # în coadă, încă netrimisă
+    SENT = "sent"  # predată furnizorului (SMS / e-mail / push)
+    DELIVERED = "delivered"  # furnizorul a confirmat primirea
+    RETRYING = "retrying"  # o încercare a eșuat; urmează reîncercarea automată
+    FAILED = "failed"  # toate încercările automate au eșuat
+
+
 class AuditEventType(str, enum.Enum):
     """Tipul unei intrări din jurnalul de acțiuni (Swagger: AuditEventType)."""
 

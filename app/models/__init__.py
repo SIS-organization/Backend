@@ -12,6 +12,7 @@ from app.models.enums import (
     BlockReason,
     BookingStatus,
     CancellationSource,
+    DeliveryStatus,
     FacilityType,
     IncidentStatus,
     IncidentType,
@@ -23,6 +24,7 @@ from app.models.enums import (
 from app.models.facility import Facility
 from app.models.incident import Incident
 from app.models.notification import Notification
+from app.models.notification_delivery import NotificationDelivery
 from app.models.university_activity import UniversityActivity
 from app.models.user import User
 from app.models.waitlist_entry import WaitlistEntry
@@ -39,6 +41,7 @@ __all__ = [
     "Booking",
     "BookingStatus",
     "CancellationSource",
+    "DeliveryStatus",
     "Facility",
     "FacilityType",
     "Incident",
@@ -46,6 +49,7 @@ __all__ = [
     "IncidentType",
     "Notification",
     "NotificationCategory",
+    "NotificationDelivery",
     "RecurrenceFrequency",
     "UniversityActivity",
     "User",

@@ -85,6 +85,7 @@ from app.schemas.incident import (
 )
 from app.services.audit_service import AuditService, describe_slot
 from app.services.booking_service import BookingService
+from app.services.notification_delivery_service import NotificationDeliveryService
 from app.services.waitlist_offers import WaitlistOffers
 
 # O blocare durează cel mult o săptămână; pentru mai mult se face alta, ulterior.
@@ -176,6 +177,8 @@ class IncidentService:
         self.waitlist = WaitlistRepository(db)
         self.incidents = IncidentRepository(db)
         self.audit = AuditService(db)
+        # Alertele pe SMS / e-mail / push (KAN-84): puse în coadă în aceeași tranzacție.
+        self.deliveries = NotificationDeliveryService(db)
 
     # ---------- citire ----------
     def get(self, incident_id: int) -> Incident:
@@ -400,20 +403,21 @@ class IncidentService:
             booking.cancelled_by = CancellationSource.MAINTENANCE
             booking.cancel_reason = incident.public_reason
             quota_note = " Cota folosită ți-a fost restituită." if refunded else ""
-            self.db.add(
-                Notification(
-                    user_id=booking.user_id,
-                    category=category,
-                    title=f"Rezervarea {code} a fost anulată",
-                    body=(
-                        f"{facility.name}, {booking.start_time:%d.%m.%Y, %H:%M}–"
-                        f"{booking.end_time:%H:%M}: {title.lower()}. Motiv: "
-                        f"{reason}.{quota_note} Poți alege alt interval din calendar."
-                    ),
-                    booking_id=booking.id,
-                    incident_id=incident.id,
-                )
+            notification = Notification(
+                user_id=booking.user_id,
+                category=category,
+                title=f"Rezervarea {code} a fost anulată",
+                body=(
+                    f"{facility.name}, {booking.start_time:%d.%m.%Y, %H:%M}–"
+                    f"{booking.end_time:%H:%M}: {title.lower()}. Motiv: "
+                    f"{reason}.{quota_note} Poți alege alt interval din calendar."
+                ),
+                booking_id=booking.id,
+                incident_id=incident.id,
             )
+            self.db.add(notification)
+            # Pe canalele alese la blocare; referința este codul rezervării.
+            self.deliveries.enqueue(notification, incident.notify_channels, code)
             self.audit.booking_cancelled(
                 booking, code, actor=admin, incident_id=incident.id
             )
@@ -444,18 +448,20 @@ class IncidentService:
         for user_id in impact.waiting_user_ids:
             if user_id in holders:
                 continue  # a primit deja notificarea despre rezervarea anulată
-            self.db.add(
-                Notification(
-                    user_id=user_id,
-                    category=NotificationCategory.MAINTENANCE,
-                    title=f"{facility.name}: închidere temporară",
-                    body=(
-                        f"{period}. Motiv: {incident.public_reason.rstrip('.')}. "
-                        "Intervalele pe care le aștepți din această perioadă nu vor "
-                        "fi disponibile."
-                    ),
-                    incident_id=incident.id,
-                )
+            notification = Notification(
+                user_id=user_id,
+                category=NotificationCategory.MAINTENANCE,
+                title=f"{facility.name}: închidere temporară",
+                body=(
+                    f"{period}. Motiv: {incident.public_reason.rstrip('.')}. "
+                    "Intervalele pe care le aștepți din această perioadă nu vor "
+                    "fi disponibile."
+                ),
+                incident_id=incident.id,
+            )
+            self.db.add(notification)
+            self.deliveries.enqueue(
+                notification, incident.notify_channels, incident.code
             )
         notified = holders | set(impact.waiting_user_ids)
         channels = ", ".join(incident.notify_channels) or "doar în aplicație"
@@ -588,19 +594,22 @@ class IncidentService:
         )
         users = sorted({b.user_id for b in cancelled})
         for user_id in users:
-            self.db.add(
-                Notification(
-                    user_id=user_id,
-                    category=NotificationCategory.REOPENING,
-                    title=f"{facility.name} s-a redeschis mai devreme",
-                    body=(
-                        f"{facility.name} este din nou disponibilă de la "
-                        f"{reopen_from:%d.%m.%Y, %H:%M}. Rezervarea anulată nu se "
-                        "reactivează, dar poți rezerva din nou dacă intervalul este "
-                        "liber."
-                    ),
-                    incident_id=incident.id,
-                )
+            notification = Notification(
+                user_id=user_id,
+                category=NotificationCategory.REOPENING,
+                title=f"{facility.name} s-a redeschis mai devreme",
+                body=(
+                    f"{facility.name} este din nou disponibilă de la "
+                    f"{reopen_from:%d.%m.%Y, %H:%M}. Rezervarea anulată nu se "
+                    "reactivează, dar poți rezerva din nou dacă intervalul este "
+                    "liber."
+                ),
+                incident_id=incident.id,
+            )
+            self.db.add(notification)
+            # Pe aceleași canale ca anunțul blocării.
+            self.deliveries.enqueue(
+                notification, incident.notify_channels, incident.code
             )
             self.audit.record(
                 AuditEventType.NOTIFICATION_SENT,

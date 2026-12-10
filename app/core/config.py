@@ -48,6 +48,16 @@ class Settings(BaseSettings):
     sso_redirect_uri: str = "http://localhost:8000/v1/auth/sso/callback"
     sso_state_ttl_minutes: int = 10
 
+    # Livrarea alertelor pe SMS / e-mail / push (KAN-84). Furnizorii reali nu sunt
+    # încă integrați: livrarea este simulată și reușește, cu excepția canalelor
+    # din `notification_simulated_failures` (ex. ["email"]), pentru demonstrații.
+    notification_simulated_failures: list[Literal["sms", "email", "push"]] = []
+    # Câte încercări automate are o livrare până devine `failed`.
+    notification_max_attempts: int = Field(default=5, ge=1, le=20)
+    # Procesul din fundal care trimite livrările scadente (dezactivat în teste).
+    notification_worker_enabled: bool = True
+    notification_worker_interval_seconds: int = Field(default=15, ge=1, le=3600)
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

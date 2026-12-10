@@ -48,6 +48,8 @@ TEST_URL = _test_database_url()
 os.environ["DATABASE_URL"] = TEST_URL
 # Cheia JWT de test (minim 32 de caractere); .env-ul real nu este necesar.
 os.environ.setdefault("JWT_SECRET", "cheie-jwt-doar-pentru-teste-" + "x" * 20)
+# Fără procesul din fundal: testele trimit livrările explicit (KAN-84).
+os.environ["NOTIFICATION_WORKER_ENABLED"] = "false"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -132,6 +134,9 @@ def fixed_now(monkeypatch):
         "app.services.admin_facility_service.now_local", lambda: FAKE_NOW
     )
     monkeypatch.setattr("app.services.report_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr(
+        "app.services.notification_delivery_service.now_local", lambda: FAKE_NOW
+    )
 
 
 @pytest.fixture
