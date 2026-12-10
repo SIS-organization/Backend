@@ -65,6 +65,7 @@ Toate endpoint-urile cer antetul `Authorization: Bearer <JWT>`, **în afară de*
 | GET | `/auth/sso/callback?code=&state=` | Încheie autentificarea: utilizatorul local cu rolul corect + JWT (public) |
 | GET | `/facilities?q=&sport=&amenities=&date=&includeUnavailable=&page=&pageSize=` | Catalogul de facilități, cu filtre, stare și „următorul interval liber" |
 | GET | `/facilities/{id}/availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Calendarul pe zile și ore (`free`, `booked`, `university_course`, `university_event`, `maintenance`, `past`, `closed`); implicit 7 zile de azi, maximum 14 |
+| GET | `/facilities/{id}/next-free-slots?limit=5` | Următoarele intervale pe care utilizatorul curent le poate rezerva (KAN-27): în ordine cronologică, în următoarele 14 zile, fără cele trecute, blocate, pline sau în care are deja o rezervare; `limit` 1–20 |
 | POST | `/bookings` | Creează rezervare (201, antet `Location`) |
 | GET | `/bookings?scope=upcoming\|history\|all&status=&facilityId=&page=1&pageSize=20` | Rezervările mele |
 | GET | `/bookings/{id}` | Detalii rezervare |

@@ -168,9 +168,26 @@ class FacilityService:
     def _next_free_slot(
         self, facility: Facility, now: dt.datetime, on_date: dt.date | None
     ) -> TimeSlot | None:
-        """Primul interval liber, începând de azi sau de la data cerută."""
+        """Primul interval liber, începând de azi sau de la data cerută (cardul
+        facilității din catalog)."""
+        slots = self._free_slots(facility, now, on_date, limit=1)
+        return slots[0] if slots else None
+
+    def _free_slots(
+        self,
+        facility: Facility,
+        now: dt.datetime,
+        on_date: dt.date | None,
+        limit: int,
+        user_id: int | None = None,
+    ) -> list[TimeSlot]:
+        """Primele `limit` intervale libere, în ordine cronologică, în următoarele
+        `NEXT_FREE_LOOKAHEAD_DAYS` zile. Un interval este liber dacă nu a trecut,
+        nu este blocat (curs, eveniment, mentenanță) și mai are locuri (bazinul are
+        4 culoare). Cu `user_id`, sunt sărite intervalele în care utilizatorul are
+        deja o rezervare la această facilitate (nu le-ar putea rezerva din nou)."""
         if not facility.is_active:
-            return None
+            return []
         first_day = max(on_date, now.date()) if on_date else now.date()
         range_start = dt.datetime.combine(first_day, dt.time.min)
         range_end = range_start + dt.timedelta(days=NEXT_FREE_LOOKAHEAD_DAYS)
@@ -180,16 +197,34 @@ class FacilityService:
         blocked = self.blocked_slots.list_overlapping(
             facility.id, range_start, range_end
         )
+        mine = [b for b in bookings if user_id is not None and b.user_id == user_id]
         step = dt.timedelta(minutes=self.settings.slot_minutes)
+        found: list[TimeSlot] = []
         for offset in range(NEXT_FREE_LOOKAHEAD_DAYS):
             day = first_day + dt.timedelta(days=offset)
             for start in self._slot_starts(facility, day):
+                end = start + step
                 status, _, _ = self._slot_state(
-                    facility, bookings, blocked, start, start + step, now
+                    facility, bookings, blocked, start, end, now
                 )
-                if status is SlotStatus.FREE:
-                    return TimeSlot(start_time=start, end_time=start + step)
-        return None
+                if status is not SlotStatus.FREE:
+                    continue
+                if any(b.start_time < end and b.end_time > start for b in mine):
+                    continue
+                found.append(TimeSlot(start_time=start, end_time=end))
+                if len(found) == limit:
+                    return found
+        return found
+
+    def next_free_slots(
+        self, user: User, facility_id: int, limit: int
+    ) -> list[TimeSlot]:
+        """KAN-27: `GET /facilities/{id}/next-free-slots` – următoarele intervale pe
+        care utilizatorul curent le poate rezerva (listă goală dacă nu sunt)."""
+        facility = self.facilities.get(facility_id)
+        if facility is None:
+            raise NotFoundError(f"Facilitatea {facility_id} nu există.")
+        return self._free_slots(facility, now_local(), None, limit, user.id)
 
     # ---------- disponibilitate ----------
     def availability(

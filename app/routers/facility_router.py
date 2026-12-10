@@ -3,12 +3,12 @@
 import datetime as dt
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query
 
 from app.core.exceptions import AppError
 from app.routers.dependencies import CurrentUser, DbSession
 from app.schemas.availability import AvailabilityOut
-from app.schemas.facility import FacilityPage
+from app.schemas.facility import FacilityPage, TimeSlot
 from app.services.facility_catalog import AmenityCode, SportCode
 from app.services.facility_service import FacilityService
 
@@ -73,3 +73,24 @@ def get_availability(
 ) -> AvailabilityOut:
     """Implicit: 7 zile începând de azi. Maximum 14 zile."""
     return FacilityService(db).availability(user, facility_id, date_from, date_to)
+
+
+@router.get(
+    "/{facility_id}/next-free-slots",
+    response_model=list[TimeSlot],
+    summary="Următoarele intervale libere",
+    description=(
+        "KAN-27: primele `limit` intervale (implicit 5, maximum 20) pe care "
+        "utilizatorul curent le poate rezerva, în ordine cronologică, în următoarele "
+        "14 zile: neîncepute, neblocate de cursuri / evenimente / mentenanță, cu loc "
+        "liber și fără o rezervare proprie în același interval. Facilitate "
+        "dezactivată sau fără locuri libere → listă goală; inexistentă → 404."
+    ),
+)
+def get_next_free_slots(
+    facility_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    user: CurrentUser,
+    db: DbSession,
+    limit: Annotated[int, Query(ge=1, le=20)] = 5,
+) -> list[TimeSlot]:
+    return FacilityService(db).next_free_slots(user, facility_id, limit)
