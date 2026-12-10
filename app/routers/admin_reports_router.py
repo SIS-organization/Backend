@@ -11,7 +11,7 @@ from fastapi import APIRouter, Query, Response
 
 from app.routers.dependencies import DbSession
 from app.schemas.report import ReportSummary
-from app.services.report_service import MAX_PERIOD_DAYS, ReportService
+from app.services.report_service import MAX_PERIOD_DAYS, XLSX_TYPE, ReportService
 
 router = APIRouter(prefix="/reports", tags=["Admin – Rapoarte"])
 
@@ -48,22 +48,36 @@ def report_summary(
     "/export",
     summary="Exportă raportul",
     response_class=Response,
-    responses={200: {"content": {"text/csv": {}}, "description": "Fișierul CSV."}},
+    description=(
+        "Același raport ca fișier: `format=csv` (Excel, separator „;”), `xlsx` "
+        "(registru Excel) sau `pdf` (document A4). Doar date agregate, fără "
+        "informații personale; `Cache-Control: no-store`."
+    ),
+    responses={
+        200: {
+            "content": {"text/csv": {}, "application/pdf": {}, XLSX_TYPE: {}},
+            "description": "Fișierul raportului.",
+        }
+    },
 )
 def export_report(
     db: DbSession,
     date_from: DateFrom,
     date_to: DateTo,
-    # Swagger prevede și `pdf` și `xlsx`; deocamdată doar CSV (celelalte → 400).
-    export_format: Annotated[Literal["csv"], Query(alias="format")],
+    export_format: Annotated[Literal["csv", "pdf", "xlsx"], Query(alias="format")],
     facility_id: FacilityFilter = None,
 ) -> Response:
-    """Raportul ca fișier CSV pentru Excel (UTF-8 cu BOM, separator „;”)."""
-    content = ReportService(db).export_csv(date_from, date_to, facility_id)
-    name = f"raport-activitate-{date_from.isoformat()}-{date_to.isoformat()}.csv"
+    """Raportul ca fișier CSV, XLSX sau PDF, pentru filtrele date."""
+    content, media_type = ReportService(db).export_file(
+        date_from, date_to, facility_id, export_format
+    )
+    name = (
+        f"raport-activitate-{date_from.isoformat()}-{date_to.isoformat()}"
+        f".{export_format}"
+    )
     return Response(
         content=content,
-        media_type="text/csv; charset=utf-8",
+        media_type=media_type,
         headers={
             "Content-Disposition": f'attachment; filename="{name}"',
             "Cache-Control": "no-store",

@@ -471,7 +471,7 @@ Doar administratori.
 | Endpoint | Ce face |
 |---|---|
 | `GET /admin/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD&facilityId=` | raportul de activitate (`ReportSummary`) |
-| `GET /admin/reports/export?from=&to=&facilityId=&format=csv` | același raport, CSV pentru Excel (`Cache-Control: no-store`); `pdf` și `xlsx` nu sunt implementate încă (`400`) |
+| `GET /admin/reports/export?from=&to=&facilityId=&format=csv\|xlsx\|pdf` | același raport ca fișier: CSV pentru Excel, registru Excel (XLSX) sau document PDF (A4) (`Cache-Control: no-store`) |
 | `GET /admin/me/preferences` | preferințele administratorului autentificat (`AdminPreferences`) |
 | `PUT /admin/me/preferences` | le salvează (`AdminPreferences`) |
 
@@ -482,7 +482,11 @@ Doar administratori.
   închiderile care încep în perioadă, cu rezervările anulate, cotele restituite și utilizatorii anunțați la
   confirmarea lor.
 - `from` și `to` sunt obligatorii; `to` înaintea lui `from` sau mai mult de 366 de zile → `400`; `facilityId`
-  inexistent → `404`. La export, `format` este obligatoriu (`csv`).
+  inexistent → `404`. La export, `format` este obligatoriu (`csv`, `xlsx` sau `pdf`; altceva → `400`).
+- XLSX (openpyxl): foaia „Raport”, cu numere reale în celule; textele care încep cu `=`, `+`, `-`, `@` primesc `'` în
+  față (nu devin formule). PDF (fpdf2): indicatorii, tabelul pe facilități și mentenanța, cu fontul DejaVu Sans din
+  `app/assets/fonts` (are diacriticele ă, â, î, ș, ț; licența în `LICENSE.txt` din același folder).
+  După `git pull` rulează `pip install -r requirements-dev.txt` (au apărut `openpyxl` și `fpdf2`).
 - Preferințele: `emailIncidentsAndCancellations`, `inAppNotifications`, `dailyActivityReport` (implicit `true`,
   `true`, `false` până la prima salvare). `PUT` cere toate trei, doar `true` / `false`; câmpurile necunoscute → `400`.
   Fiecare administrator vede și schimbă doar preferințele lui (id-ul vine din token). O schimbare se scrie în jurnal

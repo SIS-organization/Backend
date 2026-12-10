@@ -5,8 +5,10 @@ Perioada folosită: ianuarie 2030.
 """
 
 from datetime import datetime
+from io import BytesIO
 
 import pytest
+from openpyxl import load_workbook
 
 from app.models import BookingStatus, Facility, Incident, IncidentType
 from tests.conftest import (
@@ -263,9 +265,56 @@ def test_export_is_formula_safe(client, db):
     assert "\r\n=HYPERLINK" not in text
 
 
-@pytest.mark.parametrize("params", [{"format": "pdf"}, {"format": "xlsx"}])
-def test_export_other_formats_are_400(client, params):
-    response = export(client, **params)
+def test_export_xlsx(client, db):
+    january_bookings(db)
+    add_closure(db, TEREN, datetime(2030, 1, 9, 10))
+    response = export(client, format="xlsx")
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert response.headers["cache-control"] == "no-store"
+    assert (
+        'filename="raport-activitate-2030-01-01-2030-01-31.xlsx"'
+        in response.headers["content-disposition"]
+    )
+    sheet = load_workbook(BytesIO(response.content)).active
+    rows = [list(r) for r in sheet.iter_rows(values_only=True)]
+    assert rows[0][0] == "Raport de activitate"
+    assert rows[1][:2] == ["Perioada", "01.01.2030 – 31.01.2030"]
+    assert rows[2][:2] == ["Facilitate", "Toate facilitățile"]
+    assert ["Teren", 2, 1, 0, 3] in rows  # numere reale, nu text
+    assert ["Total", 2, 3, 1, 6] in rows
+    assert [1, 2, 1, 2, None] in rows
+    assert "Andrei" not in str(rows)
+
+
+def test_export_xlsx_is_formula_safe(client, db):
+    db.get(Facility, TEREN).name = '=HYPERLINK("http://rau.ro")'
+    db.commit()
+    sheet = load_workbook(BytesIO(export(client, format="xlsx").content)).active
+    names = [row[0] for row in sheet.iter_rows(values_only=True)]
+    assert '\'=HYPERLINK("http://rau.ro")' in names
+    assert all(cell.data_type != "f" for row in sheet.iter_rows() for cell in row)
+
+
+def test_export_pdf(client, db):
+    january_bookings(db)
+    response = export(client, format="pdf", facilityId=BAZIN)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["cache-control"] == "no-store"
+    assert (
+        'filename="raport-activitate-2030-01-01-2030-01-31.pdf"'
+        in response.headers["content-disposition"]
+    )
+    assert response.content.startswith(b"%PDF-")
+    assert response.content.rstrip().endswith(b"%%EOF")
+
+
+@pytest.mark.parametrize("fmt", ["docx", "PDF", ""])
+def test_export_unknown_format_is_400(client, fmt):
+    response = export(client, format=fmt)
     assert response.status_code == 400
     assert response.json()["code"] == "VALIDATION_ERROR"
 

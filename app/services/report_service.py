@@ -3,7 +3,7 @@
 - `GET /admin/reports/summary`: rezervările dintr-o perioadă (înregistrate,
   viitoare, finalizate, anulate), distribuția pe facilități și închiderile de
   mentenanță;
-- `GET /admin/reports/export`: același raport, fișier CSV pentru Excel.
+- `GET /admin/reports/export`: același raport, ca fișier CSV, XLSX sau PDF.
 
 Doar numere agregate: nicio informație despre persoane. O rezervare intră în
 perioadă după ziua în care începe (ora locală); o închidere, la fel.
@@ -26,11 +26,17 @@ from app.schemas.report import (
     ReportSummary,
     ReportTotals,
 )
+from app.services.report_files import report_pdf, report_xlsx
 
 # Cea mai lungă perioadă acceptată (un an), ca o cerere să rămână ieftină.
 MAX_PERIOD_DAYS = 366
 
 NOTE = "Date agregate, fără informații personale."
+
+# Tipurile MIME ale fișierelor exportate.
+CSV_TYPE = "text/csv; charset=utf-8"
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PDF_TYPE = "application/pdf"
 
 
 class ReportService:
@@ -132,6 +138,27 @@ class ReportService:
             [report.note],
         ]
         return csv_bytes(["Raport de activitate", period], rows)
+
+    def export_file(
+        self,
+        date_from: date,
+        date_to: date,
+        facility_id: int | None,
+        export_format: str,
+    ) -> tuple[bytes, str]:
+        """Raportul în formatul cerut: (conținut, tipul MIME).
+        `csv` (Excel, „;”), `xlsx` (registru Excel) sau `pdf` (document A4)."""
+        if export_format == "csv":
+            return self.export_csv(date_from, date_to, facility_id), CSV_TYPE
+        report = self.summary(date_from, date_to, facility_id)
+        label = (
+            self._facilities(facility_id)[0].name
+            if facility_id
+            else "Toate facilitățile"
+        )
+        if export_format == "xlsx":
+            return report_xlsx(report, label), XLSX_TYPE
+        return report_pdf(report, label), PDF_TYPE
 
     @staticmethod
     def _validate_period(date_from: date, date_to: date) -> None:
