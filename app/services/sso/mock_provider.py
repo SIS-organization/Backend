@@ -47,7 +47,7 @@ MOCK_ACCOUNTS: tuple[MockAccount, ...] = (
         "Student NOU (contul local se creează la prima autentificare)",
     ),
     MockAccount(
-        SsoIdentity("elena.rusu@usv.ro", "Elena", "Rusu", ("faculty",)),
+        SsoIdentity("elena.rusu@usm.ro", "Elena", "Rusu", ("faculty",)),
         "Cadru didactic",
     ),
     MockAccount(

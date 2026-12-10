@@ -6,7 +6,7 @@
 INSERT INTO users (email, first_name, last_name, password_hash, role) VALUES
     ('andrei.munteanu@student.usv.ro', 'Andrei',        'Munteanu', '!seed-fara-login', 'student'),
     ('daria.stan@student.usv.ro',      'Daria',         'Stan',     '!seed-fara-login', 'student'),
-    ('elena.rusu@usv.ro',              'Elena',         'Rusu',     '!seed-fara-login', 'professor'),
+    ('elena.rusu@usm.ro',              'Elena',         'Rusu',     '!seed-fara-login', 'professor'),
     ('admin@usv.ro',                   'Administrator', 'Baza Sportiva', '!seed-fara-login', 'administrator'),
     ('vlad.ciobanu@example.com',       'Vlad',          'Ciobanu',  '!seed-fara-login', 'external');
 

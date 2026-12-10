@@ -106,9 +106,12 @@ furnizor OIDC în `app/services/sso/` (restul codului rămâne neschimbat).
 
 **Rolul** se recunoaște din identitatea instituțională (`app/services/sso/roles.py`): afilierea trimisă de SSO
 (`faculty`/`employee`/`staff` → cadru didactic, `student` → student), iar dacă lipsește, domeniul e-mailului
-(`@student.usv.ro` → student, `@usv.ro` → cadru didactic). Altfel contul nu este eligibil (403
+(`@student.usv.ro` → student, `@usm.ro` → cadru didactic). Altfel contul nu este eligibil (403
 `ACCOUNT_NOT_ELIGIBLE`). Rolul `administrator` nu se atribuie niciodată automat: îl păstrează doar conturile marcate
 astfel în baza de date.
+
+Bază de date existentă: rulează `database/migrations/2026-12-10_professor_domain.sql` (mută conturile cadrelor
+didactice de pe `@usv.ro` pe `@usm.ro`, ca SSO să găsească același cont).
 
 **JWT**: semnat HS256 cu `JWT_SECRET`; claim-uri `sub` (id utilizator), `role`, `exp` (+ `iat`, `token_use`);
 valabilitate 60 de minute (`JWT_ACCESS_TTL_MINUTES`). Fiecare tip de token (acces, reînnoire, `state`, cod SSO) are o cheie

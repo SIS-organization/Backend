@@ -159,7 +159,7 @@ def test_student_gets_correct_role_and_a_jwt(client):
 
 
 def test_professor_gets_professor_role(client):
-    body = sign_in(client, "elena.rusu@usv.ro").json()
+    body = sign_in(client, "elena.rusu@usm.ro").json()
     assert body["user"]["id"] == ELENA
     assert body["user"]["role"] == "professor"
     assert decode_access_token(body["accessToken"])["role"] == "professor"
@@ -229,7 +229,7 @@ def test_role_follows_the_institution(client, db):
 def test_existing_external_account_is_a_conflict(client, db):
     db.execute(text("UPDATE users SET role = 'external' WHERE id = :i"), {"i": ELENA})
     db.commit()
-    response = sign_in(client, "elena.rusu@usv.ro")
+    response = sign_in(client, "elena.rusu@usm.ro")
     assert response.status_code == 403
     assert response.json()["code"] == "ACCOUNT_CONFLICT"
 
@@ -347,7 +347,9 @@ def test_mock_endpoints_are_hidden_from_swagger(client):
     ("email", "affiliations", "expected"),
     [
         ("a@student.usv.ro", (), UserRole.STUDENT),
-        ("a@usv.ro", (), UserRole.PROFESSOR),
+        ("a@usm.ro", (), UserRole.PROFESSOR),
+        ("A@USM.RO", (), UserRole.PROFESSOR),
+        ("a@usv.ro", (), None),  # cadrele didactice sunt pe @usm.ro
         ("A@STUDENT.USV.RO", (), UserRole.STUDENT),
         ("x@gmail.com", ("student",), UserRole.STUDENT),
         ("x@gmail.com", ("faculty",), UserRole.PROFESSOR),
@@ -355,8 +357,9 @@ def test_mock_endpoints_are_hidden_from_swagger(client):
         ("x@student.usv.ro", ("student", "faculty"), UserRole.PROFESSOR),
         ("x@student.usv.ro", ("faculty",), UserRole.PROFESSOR),
         ("x@gmail.com", (), None),
-        ("x@usv.ro.evil.com", (), None),
-        ("x@evil-usv.ro", (), None),
+        ("x@usm.ro.evil.com", (), None),
+        ("x@evil-usm.ro", (), None),
+        ("x@student.usm.ro", (), None),
         ("x@gmail.com", ("member",), None),
     ],
 )
