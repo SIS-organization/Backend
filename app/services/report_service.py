@@ -1,15 +1,17 @@
 """KAN-83: raportul de activitate („Rapoarte”) și exportul lui.
 
 - `GET /admin/reports/summary`: rezervările dintr-o perioadă (înregistrate,
-  viitoare, finalizate, anulate), distribuția pe facilități și închiderile de
-  mentenanță;
+  viitoare, finalizate, anulate), distribuția pe facilități, închiderile de
+  mentenanță și încasările (încasat, rambursat, net; preț redus / întreg);
 - `GET /admin/reports/export`: același raport, ca fișier CSV, XLSX sau PDF.
 
 Doar numere agregate: nicio informație despre persoane. O rezervare intră în
-perioadă după ziua în care începe (ora locală); o închidere, la fel.
+perioadă după ziua în care începe (ora locală); o închidere, la fel. O plată intră
+după ziua în care a fost încasată, o rambursare după ziua în care s-a încheiat.
 """
 
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
@@ -18,15 +20,23 @@ from app.core.exceptions import AppError, NotFoundError
 from app.core.time import now_local
 from app.models import Facility
 from app.repositories.facility_repository import FacilityRepository
+from app.repositories.payment_repository import FacilityRevenue, PaymentRepository
 from app.repositories.report_repository import BookingCounts, ReportRepository
+from app.schemas.payment import money
 from app.schemas.report import (
     FacilityReport,
     MaintenanceReport,
     ReportPeriod,
+    ReportRevenue,
     ReportSummary,
     ReportTotals,
 )
-from app.services.report_files import report_pdf, report_xlsx
+from app.services.report_files import (
+    REVENUE_HEADER,
+    report_pdf,
+    report_xlsx,
+    revenue_values,
+)
 
 # Cea mai lungă perioadă acceptată (un an), ca o cerere să rămână ieftină.
 MAX_PERIOD_DAYS = 366
@@ -43,6 +53,7 @@ class ReportService:
     def __init__(self, db: Session) -> None:
         self.reports = ReportRepository(db)
         self.facilities = FacilityRepository(db)
+        self.payments = PaymentRepository(db)
 
     def summary(
         self, date_from: date, date_to: date, facility_id: int | None = None
@@ -54,13 +65,16 @@ class ReportService:
         start = datetime.combine(date_from, time.min)
         end = datetime.combine(date_to + timedelta(days=1), time.min)
         counts = self.reports.booking_counts(start, end, now_local(), facility_id)
+        revenue = self.payments.revenue_by_facility(start, end, facility_id)
 
         rows: list[FacilityReport] = []
         for facility in facilities:
             c = counts.get(facility.id, BookingCounts())
-            # O facilitate dezactivată apare doar dacă are rezervări în perioadă
-            # (sau dacă a fost cerută anume).
-            if not facility.is_active and c.total == 0 and facility_id is None:
+            r = revenue.get(facility.id, FacilityRevenue())
+            # O facilitate dezactivată apare doar dacă are rezervări sau încasări în
+            # perioadă (sau dacă a fost cerută anume).
+            quiet = c.total == 0 and r.collected == 0 and r.refunded == 0
+            if not facility.is_active and quiet and facility_id is None:
                 continue
             rows.append(
                 FacilityReport(
@@ -70,6 +84,7 @@ class ReportService:
                     completed=c.completed,
                     cancelled=c.cancelled,
                     total=c.total,
+                    revenue=money(r.net),
                 )
             )
 
@@ -89,6 +104,7 @@ class ReportService:
                 quotas_refunded=maintenance.quotas_refunded,
                 users_notified=maintenance.users_notified,
             ),
+            revenue=self._revenue(revenue.values()),
             note=NOTE,
         )
 
@@ -135,6 +151,9 @@ class ReportService:
                 str(m.users_notified),
             ],
             [],
+            list(REVENUE_HEADER),
+            [str(v) for v in revenue_values(report)],
+            [],
             [report.note],
         ]
         return csv_bytes(["Raport de activitate", period], rows)
@@ -159,6 +178,20 @@ class ReportService:
         if export_format == "xlsx":
             return report_xlsx(report, label), XLSX_TYPE
         return report_pdf(report, label), PDF_TYPE
+
+    @staticmethod
+    def _revenue(rows) -> ReportRevenue:
+        """Totalul încasărilor pe toate facilitățile din raport."""
+        rows = list(rows)
+        collected = sum((r.collected for r in rows), Decimal(0))
+        refunded = sum((r.refunded for r in rows), Decimal(0))
+        return ReportRevenue(
+            collected=money(collected),
+            refunded=money(refunded),
+            net=money(collected - refunded),
+            reduced_price_bookings=sum(r.reduced_count for r in rows),
+            full_price_bookings=sum(r.full_count for r in rows),
+        )
 
     @staticmethod
     def _validate_period(date_from: date, date_to: date) -> None:

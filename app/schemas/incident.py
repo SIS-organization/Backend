@@ -12,6 +12,7 @@ from pydantic import Field, StringConstraints, field_serializer
 from app.core.time import to_api
 from app.models.enums import IncidentStatus, IncidentType, UserRole
 from app.schemas.common import CamelModel, PageMeta
+from app.schemas.payment import MoneyOut
 
 # Canalele de notificare (Swagger: Channel).
 Channel = Literal["push", "email", "sms", "in_app"]
@@ -77,6 +78,9 @@ class IncidentPreviewOut(CamelModel):
     quota_refunds: int
     # Persoane de pe lista de așteptare care primesc doar informare (nu ofertă).
     waitlist_informed: int
+    # Plățile care se vor rambursa integral (rezervările anulate plătite).
+    payments_to_refund: int
+    refund_total: MoneyOut
     channels: list[Channel]
     # Amprenta impactului; retrimisă la blocare, arată dacă s-a schimbat între timp.
     impact_token: str

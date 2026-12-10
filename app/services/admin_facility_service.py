@@ -26,10 +26,11 @@ Reguli de siguranță:
 
 from dataclasses import asdict, dataclass
 from datetime import time
+from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.core.search import normalize
 from app.core.time import now_local
 from app.models import AuditEventType, Facility, User, WaitlistStatus
@@ -65,6 +66,20 @@ def _hours(opening: time, closing: time) -> str:
     return f"{opening:%H:%M}–{closing:%H:%M}"
 
 
+def _price(value: Decimal) -> str:
+    """„15,00 lei”."""
+    return f"{value:.2f}".replace(".", ",") + " lei"
+
+
+def _ensure_valid_prices(body: FacilityWrite) -> None:
+    """Prețul redus nu poate depăși prețul întreg (400 `INVALID_PRICING`)."""
+    if body.reduced_price > body.full_price:
+        raise AppError(
+            "Prețul redus nu poate fi mai mare decât prețul întreg.",
+            code="INVALID_PRICING",
+        )
+
+
 def _labels(codes: list[str], kind: str) -> str:
     """Etichetele afișate pentru o listă de coduri („Baschet, Volei”)."""
     if kind == "sports":
@@ -87,6 +102,8 @@ class _Values:
     opening_time: time
     closing_time: time
     capacity: int
+    full_price: Decimal
+    reduced_price: Decimal
 
     @classmethod
     def from_body(cls, body: FacilityWrite, capacity: int) -> "_Values":
@@ -101,6 +118,8 @@ class _Values:
             opening_time=body.opening,
             closing_time=body.closing,
             capacity=capacity,
+            full_price=body.full_price,
+            reduced_price=body.reduced_price,
         )
 
 
@@ -116,6 +135,7 @@ class AdminFacilityService:
     # ---------- creare ----------
     def create(self, admin: User, body: FacilityWrite) -> Facility:
         """Adaugă o facilitate activă; totul (cu jurnalul) într-o tranzacție."""
+        _ensure_valid_prices(body)
         self.facilities.lock_catalog()
         self._ensure_unique_name(body.name)
         values = _Values.from_body(body, capacity=body.capacity or 1)
@@ -129,7 +149,9 @@ class AdminFacilityService:
             description=(
                 f"{facility.name} · {_labels(facility.sports, 'sports')} · "
                 f"Program {_hours(facility.opening_time, facility.closing_time)} · "
-                f"Capacitate {facility.capacity}"
+                f"Capacitate {facility.capacity} · Preț "
+                f"{_price(facility.full_price)}, redus "
+                f"{_price(facility.reduced_price)}"
             ),
             result="Adăugată",
             reference=facility_reference(facility),
@@ -142,7 +164,9 @@ class AdminFacilityService:
     # ---------- actualizare ----------
     def update(self, admin: User, facility_id: int, body: FacilityWrite) -> Facility:
         """Înlocuiește datele facilității (vezi `FacilityWrite`). Fără nicio
-        schimbare nu se scrie nimic (nici în jurnal)."""
+        schimbare nu se scrie nimic (nici în jurnal). Prețurile noi se aplică doar
+        rezervărilor create după salvare (cele existente își păstrează prețul)."""
+        _ensure_valid_prices(body)
         self.facilities.lock_catalog()
         facility = self.facilities.get_for_update(facility_id)
         if facility is None:
@@ -209,6 +233,15 @@ class AdminFacilityService:
             changes.append(f"Program: {old_hours} → {new_hours}")
         if facility.capacity != new.capacity:
             changes.append(f"Capacitate: {facility.capacity} → {new.capacity}")
+        if facility.full_price != new.full_price:
+            changes.append(
+                f"Preț întreg: {_price(facility.full_price)} → {_price(new.full_price)}"
+            )
+        if facility.reduced_price != new.reduced_price:
+            changes.append(
+                f"Preț redus: {_price(facility.reduced_price)} → "
+                f"{_price(new.reduced_price)}"
+            )
         return changes
 
     def _ensure_hours_fit(self, facility: Facility, new: _Values) -> None:

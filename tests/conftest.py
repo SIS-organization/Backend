@@ -86,7 +86,8 @@ def clean_bookings():
     with SessionLocal() as db:
         db.execute(
             text(
-                "TRUNCATE admin_preferences, audit_log, notifications, "
+                "TRUNCATE refunds, payments, admin_preferences, audit_log, "
+                "notifications, "
                 "waitlist_entries, bookings, blocked_slots, incidents, "
                 "university_activities "
                 "RESTART IDENTITY CASCADE"
@@ -105,6 +106,7 @@ def clean_bookings():
                 "description = s.description, image_url = s.image_url, "
                 "sports = s.sports, amenities = s.amenities, "
                 "opening_time = s.opening_time, closing_time = s.closing_time, "
+                "full_price = s.full_price, reduced_price = s.reduced_price, "
                 "is_active = true FROM test_seed_facilities s WHERE f.id = s.id"
             )
         )
@@ -137,6 +139,7 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr(
         "app.services.notification_delivery_service.now_local", lambda: FAKE_NOW
     )
+    monkeypatch.setattr("app.services.payment_service.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

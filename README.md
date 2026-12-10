@@ -532,6 +532,38 @@ Doar administratori.
 Bază de date existentă: rulează `database/migrations/2026-12-10_notification_deliveries.sql` (tabela
 `notification_deliveries` și tipul `delivery_status`), după `2026-12-04_reports_preferences.sql`.
 
+### Plăți – administrare
+
+Doar administratori. Plățile conțin date personale: răspunsurile și exporturile au `Cache-Control: no-store`.
+
+| Endpoint | Ce face |
+|---|---|
+| `GET /admin/payments?status=&q=&facilityId=&userId=&from=&to=&page=&pageSize=` | plățile (`Payment`), cele mai noi primele, cu `totals` (încasat, rambursat, net) |
+| `GET /admin/payments/export?from=&to=&format=csv\|xlsx\|pdf&status=&facilityId=` | plățile ca fișier, cu totalurile (perioada obligatorie, cel mult 366 de zile) |
+| `GET /admin/payments/{id}` | plata, cu rambursările și istoricul rezervării din jurnal |
+| `POST /admin/payments/{id}/refund` | rambursare manuală integrală, cu `reason` (3–300 de caractere), fără anularea rezervării |
+
+- `q` caută în numele persoanei, codul rezervării (`USV-…`) și numărul chitanței (`CH-…`); `from` / `to` = ziua
+  creării plății. Rambursarea manuală merge doar pentru o plată `succeeded` (altfel `409 PAYMENT_NOT_REFUNDABLE`);
+  două cereri simultane rambursează o singură dată. Se scrie în jurnal (`payment_refunded`), iar titularul primește o
+  notificare în aplicație și pe e-mail.
+- **Rambursări automate**: anularea administrativă (`POST /admin/bookings/{id}/cancel`), o închidere de mentenanță
+  și o activitate USV cu `resolveConflicts=true` rambursează integral plata rezervărilor anulate, în aceeași
+  tranzacție (răspunsul anulării are `refund`; notificarea spune suma rambursată). O plată neîncasată (`pending`,
+  `failed`) se anulează. Previzualizările blocării și ale activității au `paymentsToRefund` și `refundTotal`.
+- **Prețurile facilităților**: `fullPrice` și `reducedPrice` (lei / 60 de minute, 0–10 000, cel mult 2 zecimale) sunt
+  obligatorii la `POST` / `PUT /admin/facilities`; redus mai mare decât întreg → `400 INVALID_PRICING`. Schimbarea
+  prețurilor apare în jurnal. Catalogul arată `pricing` pentru fiecare facilitate.
+- `GET /admin/bookings` are filtrul `paymentStatus`; rezervările din administrare au `priceTier`, `price` și `payment`.
+- Raportul (`/admin/reports/summary` și exporturile lui) are `revenue`: încasat (după data plății), rambursat (după
+  data rambursării), net și câte plăți la preț redus / întreg; fiecare facilitate are `revenue` (net).
+- Procesatorul de plăți este simulat: o rambursare reușește imediat. Fluxul utilizatorului (prețul la rezervare,
+  plata cu cardul, rambursarea la anularea proprie) vine într-un pas separat.
+
+Bază de date existentă: rulează `database/migrations/2026-12-10_payments.sql` (prețurile facilităților, tabelele
+`payments` și `refunds`, tipurile noi), după `2026-12-10_notification_deliveries.sql`. Pentru date de încercare
+rulează apoi `database/demo_payments.sql` (4 rezervări pentru mâine cu plăți: plătite, rambursată, în așteptare).
+
 ### Orarul universitar al zilei (KAN-79)
 
 Doar administratori. `GET /admin/schedule?date=YYYY-MM-DD&facilityId=` (`date` obligatoriu) – doar citire:

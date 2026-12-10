@@ -1,7 +1,9 @@
 """Scheme pentru facilități (conform schemei `Facility` din Swagger)."""
 
 import datetime as dt
+from decimal import Decimal
 from enum import Enum
+from typing import Literal
 
 from pydantic import field_serializer
 
@@ -38,6 +40,19 @@ class FacilityStatus(str, Enum):
     CLOSED = "closed"
 
 
+class FacilityPricing(CamelModel):
+    """Prețurile unui interval de 60 de minute, în lei (Swagger: FacilityPricing)."""
+
+    currency: Literal["RON"] = "RON"
+    full_price: Decimal
+    reduced_price: Decimal
+
+    @field_serializer("full_price", "reduced_price")
+    def _as_number(self, value: Decimal) -> float:
+        """Număr JSON (ex. 40.0); valorile au deja 2 zecimale din baza de date."""
+        return float(value)
+
+
 class FacilitySummary(CamelModel):
     """Facilitatea, în forma scurtă folosită în interiorul unei rezervări."""
 
@@ -60,6 +75,7 @@ class FacilityOut(FacilitySummary):
     slot_duration_minutes: int
     timezone: str
     next_free_slot: TimeSlot | None = None
+    pricing: FacilityPricing
     # Specifice bazei noastre de date (nu apar în Swagger):
     type: FacilityType
     capacity: int  # rezervări simultane (ex. 4 culoare la bazin)

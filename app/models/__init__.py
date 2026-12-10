@@ -17,7 +17,10 @@ from app.models.enums import (
     IncidentStatus,
     IncidentType,
     NotificationCategory,
+    PaymentStatus,
+    PriceTier,
     RecurrenceFrequency,
+    RefundStatus,
     UserRole,
     WaitlistStatus,
 )
@@ -25,6 +28,7 @@ from app.models.facility import Facility
 from app.models.incident import Incident
 from app.models.notification import Notification
 from app.models.notification_delivery import NotificationDelivery
+from app.models.payment import Payment, Refund
 from app.models.university_activity import UniversityActivity
 from app.models.user import User
 from app.models.waitlist_entry import WaitlistEntry
@@ -50,7 +54,12 @@ __all__ = [
     "Notification",
     "NotificationCategory",
     "NotificationDelivery",
+    "Payment",
+    "PaymentStatus",
+    "PriceTier",
     "RecurrenceFrequency",
+    "Refund",
+    "RefundStatus",
     "UniversityActivity",
     "User",
     "UserRole",

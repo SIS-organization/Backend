@@ -32,12 +32,12 @@ from app.models import AccessStatus, AuditEventType, User, UserRole
 from app.repositories.audit_log_repository import AuditLogRepository
 from app.repositories.booking_repository import BookingRepository, BookingScope
 from app.repositories.user_repository import AdminUserFilters, UserRepository
+from app.schemas.admin_booking import AdminBookingOut
 from app.schemas.admin_user import (
     AdminUserProfile,
     AdminUserRow,
     UserTotals,
 )
-from app.schemas.booking import BookingOut
 from app.schemas.user import UserOut
 from app.services.admin_booking_service import AdminBookingService
 from app.services.audit_service import AuditService
@@ -183,14 +183,15 @@ class AdminUserService:
     # ---------- rezervările ----------
     def bookings_page(
         self, user_id: int, page: int, page_size: int
-    ) -> tuple[list[BookingOut], int]:
-        """Rezervările utilizatorului, cele mai recente întâi."""
+    ) -> tuple[list[AdminBookingOut], int]:
+        """Rezervările utilizatorului, cele mai recente întâi, cu plata fiecăreia."""
         self._get(user_id)
         items, total = self.bookings.list_for_user(
             user_id, BookingScope.ALL, now_local(), page, page_size
         )
         presenter = AdminBookingService(self.db)
-        return [presenter.present(b) for b in items], total
+        payments = presenter.payments.by_bookings(b.id for b in items)
+        return [presenter.present(b, payments.get(b.id)) for b in items], total
 
     # ---------- accesul ----------
     def change_access(

@@ -1,8 +1,9 @@
 """Modelul (tabela) `facilities`."""
 
 from datetime import time
+from decimal import Decimal
 
-from sqlalchemy import String, Text, Time, text
+from sqlalchemy import Numeric, String, Text, Time, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -39,4 +40,10 @@ class Facility(TimestampMixin, Base):
     # Programul zilnic (ora locală); intervalele de rezervare sunt între ele.
     opening_time: Mapped[time] = mapped_column(Time, server_default=text("'08:00'"))
     closing_time: Mapped[time] = mapped_column(Time, server_default=text("'21:00'"))
+    # Prețurile unui interval de 60 de minute, în lei: întreg și redus (primele 4
+    # rezervări ale lunii pentru studenți și cadre didactice).
+    full_price: Mapped[Decimal] = mapped_column(Numeric(8, 2), server_default=text("0"))
+    reduced_price: Mapped[Decimal] = mapped_column(
+        Numeric(8, 2), server_default=text("0")
+    )
     is_active: Mapped[bool] = mapped_column(server_default=text("true"))

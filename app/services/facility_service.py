@@ -27,6 +27,7 @@ from app.schemas.facility import (
     Amenity,
     FacilityOut,
     FacilityPage,
+    FacilityPricing,
     FacilityStatus,
     Sport,
     TimeSlot,
@@ -140,6 +141,9 @@ class FacilityService:
             slot_duration_minutes=s.slot_minutes,
             timezone=s.timezone,
             next_free_slot=self._next_free_slot(facility, now, on_date),
+            pricing=FacilityPricing(
+                full_price=facility.full_price, reduced_price=facility.reduced_price
+            ),
             type=facility.type,
             capacity=facility.capacity,
         )

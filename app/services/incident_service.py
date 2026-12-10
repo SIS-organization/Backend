@@ -83,9 +83,11 @@ from app.schemas.incident import (
     IncidentPreviewOut,
     IncidentReopen,
 )
+from app.schemas.payment import money
 from app.services.audit_service import AuditService, describe_slot
 from app.services.booking_service import BookingService
 from app.services.notification_delivery_service import NotificationDeliveryService
+from app.services.payment_service import PaymentService, lei
 from app.services.waitlist_offers import WaitlistOffers
 
 # O blocare durează cel mult o săptămână; pentru mai mult se face alta, ulterior.
@@ -179,6 +181,8 @@ class IncidentService:
         self.audit = AuditService(db)
         # Alertele pe SMS / e-mail / push (KAN-84): puse în coadă în aceeași tranzacție.
         self.deliveries = NotificationDeliveryService(db)
+        # Rambursarea integrală a plăților rezervărilor anulate.
+        self.payments = PaymentService(db)
 
     # ---------- citire ----------
     def get(self, incident_id: int) -> Incident:
@@ -275,6 +279,7 @@ class IncidentService:
             )
             for b in impact.bookings
         ]
+        to_refund, refund_total = self.payments.refundable(impact.bookings)
         return IncidentPreviewOut(
             facility_id=impact.facility.id,
             start_time=impact.start,
@@ -284,6 +289,8 @@ class IncidentService:
             affected_count=len(affected),
             quota_refunds=sum(1 for a in affected if a.quota_will_be_refunded),
             waitlist_informed=len(impact.waiting_user_ids),
+            payments_to_refund=to_refund,
+            refund_total=money(refund_total),
             channels=list(dict.fromkeys(body.notify_channels)),
             impact_token=impact.token,
         )
@@ -402,7 +409,17 @@ class IncidentService:
             booking.status = BookingStatus.CANCELLED
             booking.cancelled_by = CancellationSource.MAINTENANCE
             booking.cancel_reason = incident.public_reason
+            refund = self.payments.refund_for_cancellation(
+                booking,
+                CancellationSource.MAINTENANCE,
+                admin.id,
+                f"{incident.code} · {incident.public_reason}",
+            )
             quota_note = " Cota folosită ți-a fost restituită." if refunded else ""
+            if refund is not None:
+                quota_note += (
+                    f" Plata de {lei(refund.amount)} a fost rambursată integral."
+                )
             notification = Notification(
                 user_id=booking.user_id,
                 category=category,

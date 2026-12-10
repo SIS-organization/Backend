@@ -13,6 +13,7 @@ from app.core.time import to_api
 from app.models.enums import ActivityStatus, ActivityType, RecurrenceFrequency
 from app.schemas.booking import BookingOut
 from app.schemas.common import CamelModel, PageMeta
+from app.schemas.payment import MoneyOut
 
 # Textele se curăță de spații la capete ÎNAINTE de verificarea lungimii.
 Name = Annotated[
@@ -81,3 +82,6 @@ class ActivityPreviewOut(CamelModel):
     affected_bookings: list[BookingOut]
     overlapping_activities: list[ActivityOut]
     message: str
+    # Plățile care se vor rambursa integral dacă rezervările sunt anulate.
+    payments_to_refund: int
+    refund_total: MoneyOut

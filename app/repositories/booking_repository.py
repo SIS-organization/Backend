@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import Enum
 
-from sqlalchemy import Select, Time, cast, func, or_, select
+from sqlalchemy import Select, Time, cast, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.search import like_pattern, searchable
-from app.models import Booking, BookingStatus, User
-from app.models.enums import CancellationSource
+from app.models import Booking, BookingStatus, Payment, User
+from app.models.enums import CancellationSource, PaymentStatus
 
 
 class BookingScope(str, Enum):
@@ -38,6 +38,7 @@ class AdminBookingFilters:
     user_id: int | None = None
     date_from: date | None = None  # ziua începerii, ora locală
     date_to: date | None = None
+    payment_status: PaymentStatus | None = None  # starea plății rezervării
 
 
 def booking_code_sql():
@@ -132,6 +133,13 @@ class BookingRepository:
         if f.date_to is not None:
             next_day = datetime.combine(f.date_to + timedelta(days=1), time.min)
             query = query.where(Booking.start_time < next_day)
+        if f.payment_status is not None:
+            query = query.where(
+                exists().where(
+                    Payment.booking_id == Booking.id,
+                    Payment.status == f.payment_status,
+                )
+            )
         if f.q:
             pattern = like_pattern(f.q)
             name = searchable(func.concat(User.first_name, " ", User.last_name))

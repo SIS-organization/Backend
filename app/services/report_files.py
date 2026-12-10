@@ -1,7 +1,7 @@
 """Fișierele XLSX și PDF ale raportului de activitate (`GET /admin/reports/export`).
 
-Același conținut ca exportul CSV: perioada, distribuția pe facilități, totalul și
-închiderile de mentenanță, doar numere agregate (fără date personale).
+Același conținut ca exportul CSV: perioada, distribuția pe facilități, totalul,
+închiderile de mentenanță și încasările, doar numere agregate (fără date personale).
 
 - XLSX: generat cu openpyxl. Textele care încep cu = + - @ primesc „'” în față
   (`safe_cell`), ca Excel să nu le trateze ca formule.
@@ -9,6 +9,7 @@ Același conținut ca exportul CSV: perioada, distribuția pe facilități, tota
   (`app/assets/fonts`), care are diacriticele românești (ă, â, î, ș, ț).
 """
 
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 
@@ -26,6 +27,13 @@ MAINTENANCE_HEADER = [
     "Rezervări anulate",
     "Cote restituite",
     "Utilizatori anunțați",
+]
+REVENUE_HEADER = [
+    "Încasat (lei)",
+    "Rambursat (lei)",
+    "Net (lei)",
+    "Plăți la preț redus",
+    "Plăți la preț întreg",
 ]
 TITLE = "Raport de activitate"
 # Culoarea principală a aplicației (verdele din interfață).
@@ -55,6 +63,18 @@ def _maintenance(report: ReportSummary) -> list[int]:
     return [m.closures, m.bookings_cancelled, m.quotas_refunded, m.users_notified]
 
 
+def revenue_values(report: ReportSummary) -> list[Decimal | int]:
+    """Încasările, în ordinea din `REVENUE_HEADER` (sumele cu 2 zecimale)."""
+    r = report.revenue
+    return [
+        r.collected.amount,
+        r.refunded.amount,
+        r.net.amount,
+        r.reduced_price_bookings,
+        r.full_price_bookings,
+    ]
+
+
 def report_xlsx(report: ReportSummary, facility_label: str) -> bytes:
     """Raportul ca registru Excel (o foaie „Raport”), cu numere reale în celule."""
     wb = Workbook()
@@ -63,11 +83,17 @@ def report_xlsx(report: ReportSummary, facility_label: str) -> bytes:
     bold = Font(bold=True)
     head_fill = PatternFill("solid", fgColor="E7F2EF")
 
-    def put(row: int, values: list[str | int], *, header: bool = False) -> None:
+    def put(
+        row: int, values: list[str | int | Decimal], *, header: bool = False
+    ) -> None:
         """Scrie un rând; textele trec prin `safe_cell` (fără formule)."""
         for col, value in enumerate(values, start=1):
             cell = ws.cell(row=row, column=col)
-            cell.value = safe_cell(value) if isinstance(value, str) else value
+            if isinstance(value, Decimal):
+                cell.value = float(value)
+                cell.number_format = "0.00"
+            else:
+                cell.value = safe_cell(value) if isinstance(value, str) else value
             if header:
                 cell.font = bold
                 cell.fill = head_fill
@@ -87,7 +113,9 @@ def report_xlsx(report: ReportSummary, facility_label: str) -> bytes:
     start = total_row + 2
     put(start, MAINTENANCE_HEADER, header=True)
     put(start + 1, _maintenance(report))
-    put(start + 3, [report.note])
+    put(start + 3, REVENUE_HEADER, header=True)
+    put(start + 4, revenue_values(report))
+    put(start + 6, [report.note])
 
     ws.column_dimensions["A"].width = 26
     for letter in "BCDE":
@@ -177,6 +205,19 @@ def report_pdf(report: ReportSummary, facility_label: str) -> bytes:
     pdf.set_font("DejaVu", "", 9)
     for value in _maintenance(report):
         pdf.cell(col, 7, str(value), border=1, align="R")
+    pdf.ln(12)
+
+    pdf.set_font("DejaVu", "B", 12)
+    pdf.cell(width, 8, "Încasări", new_x="LMARGIN", new_y="NEXT")
+    col = width / len(REVENUE_HEADER)
+    pdf.set_font("DejaVu", "B", 9)
+    for title in REVENUE_HEADER:
+        pdf.cell(col, 8, title, border=1, fill=True)
+    pdf.ln()
+    pdf.set_font("DejaVu", "", 9)
+    for value in revenue_values(report):
+        text = f"{value:.2f}" if isinstance(value, Decimal) else str(value)
+        pdf.cell(col, 7, text, border=1, align="R")
     pdf.ln(12)
 
     pdf.set_font("DejaVu", "", 8)

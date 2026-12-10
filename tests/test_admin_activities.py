@@ -309,6 +309,8 @@ def test_preview_of_a_free_interval(client):
         "affectedBookings": [],
         "overlappingActivities": [],
         "message": "Interval disponibil · 0 rezervări afectate",
+        "paymentsToRefund": 0,
+        "refundTotal": {"amount": 0.0, "currency": "RON"},
     }
 
 

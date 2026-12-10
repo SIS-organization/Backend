@@ -5,6 +5,7 @@ Răspunsul este `FacilityOut` (schema `Facility` din Swagger), din `facility.py`
 
 import unicodedata
 from datetime import time
+from decimal import Decimal
 from typing import Annotated
 
 from pydantic import (
@@ -72,6 +73,8 @@ ImageUrl = Annotated[
     HttpUrl, UrlConstraints(max_length=500, allowed_schemes=["http", "https"])
 ]
 Clock = Annotated[str, StringConstraints(pattern=_CLOCK)]
+# Un preț în lei: 0–10 000, cu cel mult 2 zecimale (ex. 15 sau 15.50).
+Price = Annotated[Decimal, Field(ge=0, le=10_000, decimal_places=2)]
 
 
 class FacilityWrite(CamelModel):
@@ -96,6 +99,11 @@ class FacilityWrite(CamelModel):
     )
     opening_time: Clock
     closing_time: Clock
+    # Prețurile unui interval de 60 de minute (lei): întreg și redus (primele 4
+    # rezervări ale lunii pentru studenți și cadre didactice). Redus ≤ întreg,
+    # altfel 400 `INVALID_PRICING` (verificat în serviciu, ca să aibă codul lui).
+    full_price: Price
+    reduced_price: Price
     # Extensie: câte rezervări simultane acceptă facilitatea (ex. 4 culoare).
     capacity: int | None = Field(default=None, ge=1, le=MAX_CAPACITY)
 

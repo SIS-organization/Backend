@@ -55,6 +55,8 @@ def body(**overrides) -> dict:
         "amenities": ["changing_rooms", "floodlights"],
         "openingTime": "09:00",
         "closingTime": "18:00",
+        "fullPrice": 30,
+        "reducedPrice": 12.5,
     }
     data.update(overrides)
     return {key: value for key, value in data.items() if value is not OMIT}
@@ -70,6 +72,8 @@ def seed_body(facility: Facility, **overrides) -> dict:
         "amenities": list(facility.amenities),
         "openingTime": f"{facility.opening_time:%H:%M}",
         "closingTime": f"{facility.closing_time:%H:%M}",
+        "fullPrice": float(facility.full_price),
+        "reducedPrice": float(facility.reduced_price),
     }
     data.update(overrides)
     return {key: value for key, value in data.items() if value is not OMIT}
@@ -320,7 +324,8 @@ def test_create_is_logged(client, db):
     assert entry.title == "Facilitate adăugată"
     assert entry.result == "Adăugată"
     assert entry.description == (
-        "Teren de tenis · Tenis · Program 09:00–18:00 · Capacitate 1"
+        "Teren de tenis · Tenis · Program 09:00–18:00 · Capacitate 1 · "
+        "Preț 30,00 lei, redus 12,50 lei"
     )
 
 

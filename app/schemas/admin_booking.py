@@ -5,9 +5,11 @@ from typing import Annotated, Literal
 
 from pydantic import StringConstraints
 
+from app.models.enums import PriceTier
 from app.schemas.audit_log import AuditLogEntryOut
-from app.schemas.booking import BookingOut
+from app.schemas.booking import BookingOut, CancelResult
 from app.schemas.common import CamelModel, PageMeta
+from app.schemas.payment import MoneyOut, PaymentSummaryOut, RefundOut
 from app.schemas.waitlist import WaitlistEntryOut
 
 
@@ -33,12 +35,28 @@ class BookingCounts(CamelModel):
     waitlist: int
 
 
+class AdminBookingOut(BookingOut):
+    """Rezervarea văzută de administrator: cu tariful, prețul și plata
+    (toate `null` pentru o rezervare fără plată)."""
+
+    price_tier: PriceTier | None = None
+    price: MoneyOut | None = None
+    payment: PaymentSummaryOut | None = None
+
+
 class AdminBookingPage(PageMeta):
     counts: BookingCounts
-    items: list[BookingOut]
+    items: list[AdminBookingOut]
 
 
-class AdminBookingDetails(BookingOut):
+class AdminCancelResult(CancelResult):
+    """Rezultatul anulării administrative, cu rambursarea plății (dacă a existat)."""
+
+    booking: AdminBookingOut
+    refund: RefundOut | None = None
+
+
+class AdminBookingDetails(AdminBookingOut):
     """Rezervarea văzută de administrator: cu istoricul și cota titularului."""
 
     history: list[AuditLogEntryOut]

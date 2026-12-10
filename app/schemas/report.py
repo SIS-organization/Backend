@@ -5,6 +5,7 @@ import datetime as dt
 from pydantic import Field
 
 from app.schemas.common import CamelModel
+from app.schemas.payment import MoneyOut
 
 
 class ReportPeriod(CamelModel):
@@ -32,6 +33,7 @@ class FacilityReport(CamelModel):
     completed: int
     cancelled: int
     total: int
+    revenue: MoneyOut  # încasat net în perioadă (încasat − rambursat)
 
 
 class MaintenanceReport(CamelModel):
@@ -43,6 +45,17 @@ class MaintenanceReport(CamelModel):
     users_notified: int
 
 
+class ReportRevenue(CamelModel):
+    """Încasările din perioadă: plățile încasate (după data plății) și
+    rambursările încheiate (după data rambursării)."""
+
+    collected: MoneyOut
+    refunded: MoneyOut
+    net: MoneyOut
+    reduced_price_bookings: int  # plăți încasate la preț redus
+    full_price_bookings: int  # plăți încasate la preț întreg
+
+
 class ReportSummary(CamelModel):
     """Raportul de activitate: doar numere agregate, fără date personale."""
 
@@ -50,4 +63,5 @@ class ReportSummary(CamelModel):
     totals: ReportTotals
     by_facility: list[FacilityReport]
     maintenance: MaintenanceReport
+    revenue: ReportRevenue
     note: str

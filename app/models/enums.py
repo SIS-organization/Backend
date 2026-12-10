@@ -71,6 +71,10 @@ class NotificationCategory(str, enum.Enum):
     MAINTENANCE = "maintenance"
     INCIDENT_URGENT = "incident_urgent"
     REOPENING = "reopening"
+    # Plățile: chitanța, rambursarea și plata neefectuată la timp.
+    PAYMENT_RECEIPT = "payment_receipt"
+    PAYMENT_REFUND = "payment_refund"
+    PAYMENT_EXPIRED = "payment_expired"
 
 
 class BlockReason(str, enum.Enum):
@@ -155,6 +159,36 @@ class AuditEventType(str, enum.Enum):
     FACILITY_DEACTIVATED = "facility_deactivated"
     # KAN-83: preferințele contului de administrator (valoare nouă față de Swagger).
     PREFERENCES_UPDATED = "preferences_updated"
+    # Plățile: plată reușită, eșuată și rambursare.
+    PAYMENT_SUCCEEDED = "payment_succeeded"
+    PAYMENT_FAILED = "payment_failed"
+    PAYMENT_REFUNDED = "payment_refunded"
+
+
+class PriceTier(str, enum.Enum):
+    """Tariful unei rezervări (Swagger: PriceTier)."""
+
+    REDUCED = "reduced"  # una dintre cele 4 rezervări ale lunii la preț redus
+    FULL = "full"  # preț întreg
+
+
+class PaymentStatus(str, enum.Enum):
+    """Starea unei plăți (Swagger: PaymentStatus)."""
+
+    PENDING = "pending"  # așteaptă plata
+    SUCCEEDED = "succeeded"  # plătită
+    FAILED = "failed"  # card refuzat (se poate încerca din nou până la expirare)
+    EXPIRED = "expired"  # neplătită la timp
+    CANCELLED = "cancelled"  # rezervarea a fost anulată înainte de plată
+    REFUNDED = "refunded"  # rambursată integral
+
+
+class RefundStatus(str, enum.Enum):
+    """Starea unei rambursări."""
+
+    PENDING = "pending"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
 
 
 def pg_enum(enum_class: type[enum.Enum], name: str) -> SAEnum:

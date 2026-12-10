@@ -20,6 +20,7 @@ from app.routers import (
     admin_deliveries_router,
     admin_facilities_router,
     admin_incidents_router,
+    admin_payments_router,
     admin_preferences_router,
     admin_reports_router,
     admin_schedule_router,
@@ -44,6 +45,7 @@ router.include_router(admin_reports_router.router)  # KAN-83: /admin/reports
 router.include_router(admin_preferences_router.router)  # KAN-83: /admin/me/preferences
 # KAN-84: /admin/notification-deliveries
 router.include_router(admin_deliveries_router.router)
+router.include_router(admin_payments_router.router)  # /admin/payments
 
 fallback_router = APIRouter(
     prefix="/admin", dependencies=[Depends(require_admin)], include_in_schema=False

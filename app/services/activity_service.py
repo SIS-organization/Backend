@@ -51,8 +51,10 @@ from app.schemas.activity import (
     ActivityPreviewOut,
     Recurrence,
 )
+from app.schemas.payment import money
 from app.services.audit_service import AuditService
 from app.services.booking_service import BookingService
+from app.services.payment_service import PaymentService, lei
 
 # O serie săptămânală durează cel mult o jumătate de an (un semestru).
 MAX_WEEKS = 26
@@ -113,6 +115,8 @@ class ActivityService:
         self.facilities = FacilityRepository(db)
         self.booking_rules = BookingService(db)
         self.audit = AuditService(db)
+        # Rambursarea integrală a plăților rezervărilor anulate.
+        self.payments = PaymentService(db)
 
     # ---------- citire ----------
     def get(self, activity_id: int) -> UniversityActivity:
@@ -174,7 +178,10 @@ class ActivityService:
             )
         else:
             message = "Interval disponibil · 0 rezervări afectate"
+        to_refund, refund_total = self.payments.refundable(conflicts.bookings)
         return ActivityPreviewOut(
+            payments_to_refund=to_refund,
+            refund_total=money(refund_total),
             available=not conflicts.blocked and not conflicts.bookings,
             affected_bookings=[
                 self.booking_rules.present(b) for b in conflicts.bookings
@@ -530,6 +537,17 @@ class ActivityService:
             booking.status = BookingStatus.CANCELLED
             booking.cancelled_by = CancellationSource.UNIVERSITY_ACTIVITY
             booking.cancel_reason = f"Interval rezervat pentru „{activity.name}”."
+            refund = self.payments.refund_for_cancellation(
+                booking,
+                CancellationSource.UNIVERSITY_ACTIVITY,
+                admin.id,
+                booking.cancel_reason,
+            )
+            refund_note = (
+                f" Plata de {lei(refund.amount)} a fost rambursată integral."
+                if refund is not None
+                else ""
+            )
             self.db.add(
                 Notification(
                     user_id=booking.user_id,
@@ -539,7 +557,8 @@ class ActivityService:
                         f"{facility.name}, {booking.start_time:%d.%m.%Y, %H:%M}–"
                         f"{booking.end_time:%H:%M}: intervalul a fost rezervat "
                         f"pentru „{activity.name}” ({activity.organizer}), care are "
-                        "prioritate. Poți alege alt interval din calendar."
+                        f"prioritate.{refund_note} Poți alege alt interval din "
+                        "calendar."
                     ),
                     booking_id=booking.id,
                 )

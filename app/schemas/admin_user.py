@@ -7,8 +7,7 @@ from pydantic import StringConstraints, field_serializer
 
 from app.core.time import to_api
 from app.models.enums import UserRole
-from app.schemas.admin_booking import QuotaOut
-from app.schemas.booking import BookingOut
+from app.schemas.admin_booking import AdminBookingOut, QuotaOut
 from app.schemas.common import CamelModel, PageMeta
 from app.schemas.user import UserOut
 
@@ -71,4 +70,4 @@ class AccessUpdate(CamelModel):
 
 
 class UserBookingsPage(PageMeta):
-    items: list[BookingOut]
+    items: list[AdminBookingOut]  # cu tariful, prețul și plata

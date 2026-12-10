@@ -13,6 +13,7 @@ from fastapi import APIRouter, Query, Response
 from app.core.exceptions import AppError
 from app.core.search import SEARCH_MAX
 from app.core.time import now_local
+from app.models import PaymentStatus
 from app.repositories.booking_repository import AdminBookingFilters, AdminBookingTab
 from app.repositories.waitlist_repository import AdminWaitlistFilters
 from app.routers.dependencies import CurrentUser, DbSession
@@ -20,9 +21,9 @@ from app.schemas.admin_booking import (
     AdminBookingDetails,
     AdminBookingPage,
     AdminCancelRequest,
+    AdminCancelResult,
     AdminWaitlistPage,
 )
-from app.schemas.booking import CancelResult
 from app.services.admin_booking_service import AdminBookingService
 
 router = APIRouter(tags=["Admin – Rezervări"])
@@ -52,6 +53,7 @@ def _filters(
     user_id: int | None,
     date_from: date | None,
     date_to: date | None,
+    payment_status: PaymentStatus | None = None,
 ) -> AdminBookingFilters:
     _check_period(date_from, date_to)
     return AdminBookingFilters(
@@ -61,6 +63,7 @@ def _filters(
         user_id=user_id,
         date_from=date_from,
         date_to=date_to,
+        payment_status=payment_status,
     )
 
 
@@ -82,10 +85,13 @@ def list_bookings(
     date_from: DateFrom = None,
     date_to: DateTo = None,
     user_id: Annotated[int | None, Query(alias="userId", ge=1)] = None,
+    payment_status: Annotated[
+        PaymentStatus | None, Query(alias="paymentStatus", description="Starea plății")
+    ] = None,
     page: Page = 1,
     page_size: PageSize = 20,
 ) -> AdminBookingPage:
-    filters = _filters(q, facility_id, user_id, date_from, date_to)
+    filters = _filters(q, facility_id, user_id, date_from, date_to, payment_status)
     listing = AdminBookingService(db).list_page(tab, filters, page, page_size)
     return AdminBookingPage(
         items=listing.items,
@@ -131,7 +137,10 @@ def export_bookings(
     "/bookings/{booking_id}",
     response_model=AdminBookingDetails,
     summary="Detalii rezervare (admin)",
-    description="Include utilizatorul, cota lunară și istoricul din jurnal.",
+    description=(
+        "Include utilizatorul, cota lunară, plata (tarif, preț, stare) și istoricul "
+        "din jurnal."
+    ),
 )
 def get_booking(booking_id: int, db: DbSession) -> AdminBookingDetails:
     return AdminBookingService(db).details(booking_id)
@@ -139,10 +148,12 @@ def get_booking(booking_id: int, db: DbSession) -> AdminBookingDetails:
 
 @router.post(
     "/bookings/{booking_id}/cancel",
-    response_model=CancelResult,
+    response_model=AdminCancelResult,
     summary="Anulare administrativă",
     description=(
-        "Eliberează intervalul și notifică utilizatorul; **restituie cota**. Motivul "
+        "Eliberează intervalul și notifică utilizatorul; **restituie cota** și "
+        "**rambursează integral** plata (`refund`; o plată neîncasată se anulează). "
+        "Motivul "
         "(3–300 de caractere) este obligatoriu și, împreună cu identitatea "
         "administratorului, se păstrează în jurnal. Restricția de 2 ore **nu** se "
         "aplică. Rezervare deja anulată sau încheiată → 409 BOOKING_NOT_ACTIVE."
@@ -150,7 +161,7 @@ def get_booking(booking_id: int, db: DbSession) -> AdminBookingDetails:
 )
 def cancel_booking(
     booking_id: int, body: AdminCancelRequest, admin: CurrentUser, db: DbSession
-) -> CancelResult:
+) -> AdminCancelResult:
     return AdminBookingService(db).cancel(admin, booking_id, body.reason)
 
 
