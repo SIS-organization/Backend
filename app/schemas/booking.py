@@ -1,13 +1,20 @@
 """Scheme pentru rezervări (conform schemele `Booking` din Swagger)."""
 
 from datetime import datetime
+from decimal import Decimal
+from typing import Literal
 
 from pydantic import Field, field_serializer
 
 from app.core.time import to_api
-from app.models.enums import BookingStatus, CancellationSource, UserRole
+from app.models.enums import BookingStatus, CancellationSource, PriceTier, UserRole
 from app.schemas.common import CamelModel, PageMeta
 from app.schemas.facility import FacilitySummary
+from app.schemas.payment import MoneyOut, PaymentSummaryOut, RefundOut
+
+# Starea din API: cea din baza de date sau `pending_payment` (rezervare confirmată
+# în baza de date, care ține intervalul, dar nu a fost încă plătită).
+ApiBookingStatus = BookingStatus | Literal["pending_payment"]
 
 
 class BookingUser(CamelModel):
@@ -22,7 +29,12 @@ class BookingCreate(CamelModel):
     facility_id: int
     start_time: datetime
     end_time: datetime
-    # Acceptate ca în Swagger, dar încă neutilizate (plata și notițele vin mai târziu).
+    # Prețul afișat utilizatorului (din GET /bookings/price-quote). Dacă prețul
+    # calculat acum e altul → 409 PRICE_CHANGED, fără să se creeze rezervarea.
+    expected_price: Decimal | None = Field(
+        default=None, ge=0, le=10_000, decimal_places=2
+    )
+    # Acceptate ca în Swagger, dar încă neutilizate.
     allow_paid_extra: bool = False
     notes: str | None = Field(default=None, max_length=300)
 
@@ -50,7 +62,13 @@ class BookingOut(CamelModel):
     start_time: datetime
     end_time: datetime
     duration_minutes: int
-    status: BookingStatus
+    status: ApiBookingStatus
+    # Tariful și prețul fixate la creare (null pentru rezervările de dinainte de
+    # plăți), plata (null dacă prețul este 0 lei) și termenul de plată.
+    price_tier: PriceTier | None = None
+    price: MoneyOut | None = None
+    payment: PaymentSummaryOut | None = None
+    payment_due_at: datetime | None = None
     cancelled_at: datetime | None = None
     cancelled_by: CancellationSource | None = None
     cancel_reason: str | None = None
@@ -68,6 +86,7 @@ class BookingOut(CamelModel):
         "cancelled_at",
         "cancellable_until",
         "early_released_at",
+        "payment_due_at",
         "created_at",
         "updated_at",
     )
@@ -82,5 +101,6 @@ class BookingPage(PageMeta):
 
 class CancelResult(CamelModel):
     booking: BookingOut
-    quota_restored: bool  # cota lunară nu este implementată încă
+    quota_restored: bool  # rezervarea la preț redus a fost restituită
     waitlist_notified: int
+    refund: RefundOut | None = None  # rambursarea integrală (dacă s-a plătit)

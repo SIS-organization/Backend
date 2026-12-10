@@ -1,12 +1,13 @@
 """Modelul (tabela) `bookings`."""
 
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, String, text
+from sqlalchemy import DateTime, ForeignKey, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
-from app.models.enums import BookingStatus, CancellationSource, pg_enum
+from app.models.enums import BookingStatus, CancellationSource, PriceTier, pg_enum
 from app.models.facility import Facility
 from app.models.mixins import TimestampMixin
 from app.models.user import User
@@ -34,6 +35,12 @@ class Booking(TimestampMixin, Base):
     # Setat când rezervarea a rezultat dintr-o mutare (lista de așteptare):
     # înlocuiește rezervarea indicată, nu se adaugă una nouă.
     replaced_booking_id: Mapped[int | None] = mapped_column(ForeignKey("bookings.id"))
+    # Tariful și prețul fixate la creare (None = rezervare de dinainte de plăți).
+    # `REDUCED` = una dintre cele 4 rezervări ale lunii la preț redus.
+    price_tier: Mapped[PriceTier | None] = mapped_column(
+        pg_enum(PriceTier, "price_tier")
+    )
+    price: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
 
     user: Mapped[User] = relationship()
     facility: Mapped[Facility] = relationship()

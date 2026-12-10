@@ -71,6 +71,9 @@ def database_schema():
             conn.execute((ROOT / "database" / script).read_text(encoding="utf-8"))
         # Copia facilităților din seed: `clean_bookings` le readuce la aceste valori
         # după testele care le modifică (KAN-82).
+        # Testele vechi rezervă gratuit (fără plată): prețurile din seed sunt 0.
+        # Testele plăților setează prețurile de care au nevoie.
+        conn.execute("UPDATE facilities SET full_price = 0, reduced_price = 0")
         conn.execute("DROP TABLE IF EXISTS test_seed_facilities")
         conn.execute("CREATE TABLE test_seed_facilities AS SELECT * FROM facilities")
 
@@ -140,6 +143,8 @@ def fixed_now(monkeypatch):
         "app.services.notification_delivery_service.now_local", lambda: FAKE_NOW
     )
     monkeypatch.setattr("app.services.payment_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.payment_flow_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.routers.user_router.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

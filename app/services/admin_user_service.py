@@ -72,12 +72,13 @@ def verification_label(user: User) -> str:
 
 
 def quota_label(user: User, quota) -> str:
-    """„2 / 4 utilizate”, „Fără limită”, „Fără cotă inclusă” sau „Nu se aplică”."""
+    """„2 / 4 utilizate” (rezervări la preț redus), „Preț întreg” (public extern)
+    sau „Nu se aplică” (administratori)."""
     if quota is None:
         return "Nu se aplică"
     if quota.included is not None:
         return f"{quota.used} / {quota.included} utilizate"
-    return "Fără limită" if user.role == UserRole.PROFESSOR else "Fără cotă inclusă"
+    return "Preț întreg"
 
 
 class AdminUserService:

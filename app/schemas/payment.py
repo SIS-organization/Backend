@@ -151,6 +151,43 @@ class AdminPaymentPage(PageMeta):
     items: list[PaymentOut]
 
 
+class PriceQuoteOut(_Times):
+    """Cât ar costa o rezervare acum, pentru utilizatorul curent (PriceQuote)."""
+
+    facility_id: int
+    start_time: dt.datetime
+    price_tier: PriceTier
+    price: MoneyOut
+    full_price: MoneyOut
+    reduced_price: MoneyOut | None = None  # null pentru publicul extern
+    reduced_remaining: int | None = None  # rezervări la preț redus rămase în lună
+    payment_timeout_minutes: int
+    note: str
+
+    @field_serializer("start_time")
+    def _with_offset(self, value: dt.datetime) -> str | None:
+        return self._iso(value)
+
+
+class PaymentConfirm(CamelModel):
+    """Corpul pentru POST /payments/{id}/confirm: doar tokenul emis de procesator
+    (numărul cardului nu ajunge la server). Câmpurile necunoscute sunt refuzate,
+    ca nimeni să nu trimită din greșeală date de card."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    payment_method_token: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=4, max_length=200, pattern=r"^[\w-]+$"
+        ),
+    ]
+
+
+class PaymentPage(PageMeta):
+    items: list[PaymentOut]
+
+
 RefundReason = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=3, max_length=300)
 ]

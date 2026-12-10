@@ -7,8 +7,10 @@
 --   * Daria – Sală fitness 11:00, plătită la preț întreg (25 lei);
 --   * Elena – Sală de sport 12:00, plătită și rambursată (15 lei);
 --   * Vlad (extern) – Bazin 13:00, în așteptarea plății (30 lei).
+-- Plata în așteptare expiră după 15 minute (rezervarea lui Vlad se anulează
+-- automat, ca în aplicație).
 -- Rulează în pgAdmin 4 -> Query Tool pe baza `db_campus_sports`, DUPĂ seed.sql
--- și migrările de plăți. Rulată de două ori, nu dublează nimic (codurile
+-- și migrările de plăți (inclusiv 2026-12-10_user_payments.sql). Rulată de două ori, nu dublează nimic (codurile
 -- chitanțelor și rezervările din același interval sunt verificate).
 -- =====================================================================
 
@@ -36,11 +38,13 @@ BEGIN
             CONTINUE;
         END IF;
 
-        INSERT INTO bookings (user_id, facility_id, start_time, end_time, status)
+        INSERT INTO bookings (user_id, facility_id, start_time, end_time, status,
+                              price_tier, price)
         SELECT u.id, f.id,
                tomorrow + make_interval(hours => row.hour),
                tomorrow + make_interval(hours => row.hour + 1),
-               CASE WHEN row.status = 'refunded' THEN 'cancelled' ELSE 'confirmed' END::booking_status
+               CASE WHEN row.status = 'refunded' THEN 'cancelled' ELSE 'confirmed' END::booking_status,
+               row.tier::price_tier, row.amount
         FROM users u, facilities f
         WHERE u.email = row.email AND f.name = row.facility
         RETURNING id INTO new_booking;

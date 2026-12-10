@@ -172,7 +172,7 @@ class WaitlistService:
 
         try:
             self.booking_rules._validate_slot(entry.start_time, entry.end_time)
-            self.booking_rules._ensure_slot_available(
+            facility = self.booking_rules._ensure_slot_available(
                 user.id,
                 entry.facility_id,
                 entry.start_time,
@@ -191,15 +191,25 @@ class WaitlistService:
                 code="SLOT_NO_LONGER_AVAILABLE",
             ) from error
 
-        booking = self.bookings.add(
-            Booking(
-                user_id=user.id,
-                facility_id=entry.facility_id,
-                start_time=entry.start_time,
-                end_time=entry.end_time,
-                replaced_booking_id=old.id if old else None,
-            )
+        booking = Booking(
+            user_id=user.id,
+            facility_id=entry.facility_id,
+            start_time=entry.start_time,
+            end_time=entry.end_time,
+            replaced_booking_id=old.id if old else None,
         )
+        if old is None:
+            # Rezervare nouă: tarif și preț ca la POST /bookings (plată `pending`).
+            self.booking_rules.price_new_booking(user, booking, facility)
+        else:
+            # Mutarea păstrează tariful, prețul și plata rezervării vechi (aceeași
+            # sumă; plata se mută pe noua rezervare).
+            booking.price_tier = old.price_tier
+            booking.price = old.price
+            self.bookings.add(booking)
+            payment = self.booking_rules.payments.get_by_booking_for_update(old.id)
+            if payment is not None:
+                payment.booking_id = booking.id
         entry.status = WaitlistStatus.FULFILLED
         # KAN-59: rezervarea nouă apare în jurnal, cu sursa ei.
         self.booking_rules.audit.booking_confirmed(

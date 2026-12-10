@@ -14,6 +14,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from app.core.csv_export import safe_cell
+from app.core.time import to_api
 from app.services.report_files import FONTS, PRIMARY
 
 TITLE = "Plăți"
@@ -133,4 +134,68 @@ def payments_pdf(
         pdf.cell(50, 7, label, border=1)
         pdf.cell(30, 7, f"{value:.2f}", border=1, align="R")
         pdf.ln()
+    return bytes(pdf.output())
+
+
+def receipt_pdf(payment, campus: str) -> bytes:
+    """Chitanța unei plăți (A5): cine a plătit, ce, cât, cu ce card și rambursările.
+    `payment` este forma din API (`PaymentOut`)."""
+    pdf = FPDF(orientation="portrait", unit="mm", format=(148, 210))  # A5
+    pdf.set_title(f"Chitanță {payment.receipt_number or payment.id}")
+    pdf.set_author("USV Sport")
+    pdf.add_font("DejaVu", "", str(FONTS / "DejaVuSans.ttf"))
+    pdf.add_font("DejaVu", "B", str(FONTS / "DejaVuSans-Bold.ttf"))
+    pdf.add_page()
+    width = pdf.epw
+
+    pdf.set_font("DejaVu", "B", 8)
+    pdf.set_text_color(*PRIMARY)
+    pdf.cell(width, 5, "USV SPORT · BAZA SPORTIVĂ", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(20, 33, 31)
+    pdf.set_font("DejaVu", "B", 16)
+    pdf.cell(width, 10, "Chitanță", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("DejaVu", "", 9)
+    pdf.cell(width, 5, payment.receipt_number or "", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    start = to_api(payment.slot.start_time)
+    end = to_api(payment.slot.end_time)
+    paid = to_api(payment.paid_at)
+    card = payment.card
+    rows = [
+        ("Plătitor", payment.user.name),
+        ("Rezervare", payment.booking_code),
+        ("Facilitate", f"{payment.facility.name} · {campus}"),
+        ("Interval", f"{start:%d.%m.%Y, %H:%M}–{end:%H:%M}"),
+        (
+            "Tarif",
+            "Preț redus" if payment.price_tier.value == "reduced" else "Preț întreg",
+        ),
+        ("Sumă", f"{payment.amount.amount:.2f} lei".replace(".", ",")),
+        ("Plătită la", f"{paid:%d.%m.%Y, %H:%M}" if paid else "—"),
+        ("Card", f"{card.brand} •••• {card.last4}" if card else "—"),
+    ]
+    for refund in payment.refunds:
+        done = to_api(refund.completed_at)
+        rows.append(
+            (
+                "Rambursare",
+                f"{refund.amount.amount:.2f} lei".replace(".", ",")
+                + (f" · {done:%d.%m.%Y, %H:%M}" if done else ""),
+            )
+        )
+    for label, value in rows:
+        pdf.set_font("DejaVu", "B", 9)
+        pdf.cell(32, 7, label)
+        pdf.set_font("DejaVu", "", 9)
+        pdf.multi_cell(width - 32, 7, value, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+    pdf.set_font("DejaVu", "", 7)
+    pdf.set_text_color(100, 116, 112)
+    pdf.multi_cell(
+        width,
+        4,
+        "Document generat automat. Plata a fost procesată online cu cardul; datele "
+        "complete ale cardului nu sunt păstrate.",
+    )
     return bytes(pdf.output())

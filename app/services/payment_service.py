@@ -48,7 +48,6 @@ from app.schemas.payment import (
     PaymentFacility,
     PaymentOut,
     PaymentSlot,
-    PaymentSummaryOut,
     PaymentTotals,
     PaymentUser,
     RefundOut,
@@ -111,6 +110,11 @@ class PaymentService:
         self.payments = PaymentRepository(db)
         self.audit = AuditService(db)
 
+    @staticmethod
+    def iso(value) -> str | None:
+        """Ora cu offset (ex. „2030-01-07T09:15:00+02:00”), pentru erori."""
+        return to_api(value).isoformat() if value is not None else None
+
     # ---------- prezentare ----------
     @staticmethod
     def present(payment: Payment) -> PaymentOut:
@@ -160,21 +164,6 @@ class PaymentService:
             status=refund.status,
             created_at=refund.created_at,
             completed_at=refund.completed_at,
-        )
-
-    @staticmethod
-    def summary(payment: Payment | None) -> PaymentSummaryOut | None:
-        """Plata, pe scurt, în interiorul unei rezervări (Swagger: PaymentSummary)."""
-        if payment is None:
-            return None
-        return PaymentSummaryOut(
-            id=payment.id,
-            status=payment.status,
-            amount=money(payment.amount),
-            paid_at=payment.paid_at,
-            refunded_amount=money(payment.refunded_amount)
-            if payment.refunded_amount
-            else None,
         )
 
     # ---------- lista și detaliile ----------

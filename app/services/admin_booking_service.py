@@ -46,12 +46,11 @@ from app.schemas.admin_booking import (
     BookingCounts,
 )
 from app.schemas.booking import BookingOut
-from app.schemas.payment import money
 from app.schemas.waitlist import WaitlistEntryOut
 from app.services.audit_service import AuditService
 from app.services.booking_service import BookingService
 from app.services.payment_service import PaymentService, lei
-from app.services.quota_service import monthly_quota, uses_included_quota
+from app.services.quota_service import is_reduced, monthly_quota
 from app.services.waitlist_offers import WaitlistOffers
 from app.services.waitlist_service import WaitlistService
 
@@ -131,15 +130,12 @@ class AdminBookingService:
     ) -> AdminBookingOut:
         """Ca pentru titular, dar o rezervare confirmată încheiată e „Finalizată”,
         plus tariful, prețul și plata (dacă rezervarea are o plată)."""
-        out = self.booking_rules.present(booking)
+        out = self.booking_rules.present(booking, payment)
         ended = booking.end_time <= now_local()
         if booking.status == BookingStatus.CONFIRMED and ended:
             out = out.model_copy(update={"status": BookingStatus.COMPLETED})
         return AdminBookingOut(
-            **{name: getattr(out, name) for name in BookingOut.model_fields},
-            price_tier=payment.price_tier if payment else None,
-            price=money(payment.amount) if payment else None,
-            payment=PaymentService.summary(payment),
+            **{name: getattr(out, name) for name in BookingOut.model_fields}
         )
 
     # ---------- detaliile ----------
@@ -149,7 +145,7 @@ class AdminBookingService:
             raise NotFoundError(f"Rezervarea {booking_id} nu există.")
         code = BookingService.code(booking)
         history = AuditLogRepository(self.db).list_for_reference(code)
-        uses_quota = uses_included_quota(booking.user)
+        uses_quota = is_reduced(booking)
         out = self.present(
             booking, self.payments.by_bookings([booking.id]).get(booking.id)
         )
@@ -179,7 +175,7 @@ class AdminBookingService:
             )
 
         code = BookingService.code(booking)
-        refunded = uses_included_quota(booking.user)
+        refunded = is_reduced(booking)
         booking.status = BookingStatus.CANCELLED
         booking.cancelled_by = CancellationSource.ADMINISTRATOR
         booking.cancel_reason = reason

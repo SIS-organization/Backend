@@ -69,7 +69,7 @@ Toate endpoint-urile cer antetul `Authorization: Bearer <JWT>`, **în afară de*
 | GET | `/bookings?scope=upcoming\|history\|all&status=&facilityId=&page=1&pageSize=20` | Rezervările mele |
 | GET | `/bookings/{id}` | Detalii rezervare |
 | PATCH | `/bookings/{id}` | Mută rezervarea în alt interval (nu e în Swagger) |
-| POST | `/bookings/{id}/cancel` | Anulează rezervarea (rămâne în istoric) și oferă locul listei de așteptare; răspuns `{booking, quotaRestored, waitlistNotified}` |
+| POST | `/bookings/{id}/cancel` | Anulează rezervarea (rămâne în istoric), rambursează plata și oferă locul listei de așteptare; răspuns `{booking, quotaRestored, waitlistNotified, refund}` |
 | GET | `/waitlist?status=` | Intrările mele pe lista de așteptare (cu `position`) |
 | POST | `/waitlist` | Intră pe lista de așteptare a unui interval ocupat (201); `replaceBookingId` opțional = mutare |
 | GET | `/waitlist/{id}` | Detaliile unei intrări |
@@ -532,6 +532,50 @@ Doar administratori.
 Bază de date existentă: rulează `database/migrations/2026-12-10_notification_deliveries.sql` (tabela
 `notification_deliveries` și tipul `delivery_status`), după `2026-12-04_reports_preferences.sql`.
 
+### Plata rezervărilor (utilizatori)
+
+| Metodă | Cale | Descriere |
+|---|---|---|
+| GET | `/bookings/price-quote?facilityId=&startTime=` | prețul unei rezervări pentru utilizatorul curent (`PriceQuote`) |
+| POST | `/bookings` | acceptă `expectedPrice`; prețul > 0 → rezervare `pending_payment` cu `payment` și `paymentDueAt` |
+| GET | `/payments?status=&page=&pageSize=` | plățile mele |
+| GET | `/payments/{id}` | detaliile plății mele |
+| POST | `/payments/{id}/confirm` | plata cu `{"paymentMethodToken": "tok_visa"}` (antet opțional `Idempotency-Key`) |
+| GET | `/payments/{id}/receipt` | chitanța PDF (doar plăți încasate) |
+| GET | `/users/me/quota?month=YYYY-MM` | rezervările lunii la preț redus (`Quota`, cu `nextPriceTier`) |
+
+- **Prețul**: studenții și cadrele didactice plătesc prețul redus al facilității pentru primele 4 rezervări care încep
+  într-o lună (se numără și cele în așteptarea plății; cele anulate nu), apoi prețul întreg; publicul extern (și
+  administratorii) plătesc mereu prețul întreg. Rezervarea nu mai este refuzată după 4. Tariful și prețul se fixează la
+  creare (`bookings.price_tier`, `bookings.price`). Două rezervări simultane ale aceleiași persoane nu pot lua amândouă
+  ultima rezervare la preț redus (utilizatorul este blocat la calcul). `expectedPrice` diferit de prețul de acum →
+  `409 PRICE_CHANGED`.
+- **Plata**: prețul > 0 lei creează o plată `pending`, iar rezervarea ține intervalul 15 minute
+  (`PAYMENT_TIMEOUT_MINUTES`). În baza de date rezervarea este `confirmed` (ocupă locul ca orice rezervare activă); în
+  API apare `pending_payment` până la plată. Un preț de 0 lei confirmă direct rezervarea, fără plată.
+- **Procesatorul de plăți este simulat** (`app/services/payment_processor.py`): datele cardului nu ajung la server,
+  doar un token. Tokenuri de test: `tok_visa`, `tok_mastercard` (reușesc), `tok_declined`, `tok_insufficient_funds`,
+  `tok_expired_card` (refuzate); orice alt token este refuzat ca metodă invalidă. Card refuzat → `402 PAYMENT_DECLINED`
+  (`extensions`: `reason`, `expiresAt`, `attemptsLeft`), se poate încerca din nou până la expirare; după 5 încercări →
+  `429 PAYMENT_ATTEMPTS_EXCEEDED` (`PAYMENT_MAX_ATTEMPTS`). Plătită deja → `409 PAYMENT_ALREADY_COMPLETED`, sau
+  plata însăși dacă `Idempotency-Key` este cel al plății reușite. Două confirmări simultane încasează o singură dată.
+- La plată: chitanța `CH-AAAA-NNNNNN`, notificare (în aplicație și pe e-mail), jurnal (`payment_succeeded`,
+  `payment_failed`).
+- **Expirarea**: procesul din fundal anulează la fiecare rundă rezervările neplătite la timp (`cancelledBy=system`,
+  plata `expired`), anunță titularul și oferă intervalul listei de așteptare. O plată după termen →
+  `409 PAYMENT_EXPIRED`.
+- **Anularea de către titular**: o rezervare neplătită se poate anula oricând (plata devine `cancelled`); una plătită
+  cu cel puțin 2 ore înainte, cu rambursare integrală (`refund` în răspuns, `initiatedBy=user`). `quotaRestored` arată
+  dacă s-a restituit o rezervare la preț redus.
+- **Lista de așteptare**: acceptarea unei oferte creează o rezervare cu preț, ca `POST /bookings`; o mutare
+  (`replaceBookingId`) păstrează tariful, prețul și plata rezervării vechi (diferența de preț între facilități nu se
+  calculează încă).
+- Fiecare utilizator vede doar plățile lui (altfel 404); răspunsurile au `Cache-Control: no-store`.
+
+Bază de date existentă: rulează `database/migrations/2026-12-10_user_payments.sql` (tariful și prețul pe rezervări,
+`payments.idempotency_key`), după `2026-12-10_payments.sql`. Rezervările existente primesc tariful după vechea regulă
+(studenți `reduced`, ceilalți `full`).
+
 ### Plăți – administrare
 
 Doar administratori. Plățile conțin date personale: răspunsurile și exporturile au `Cache-Control: no-store`.
@@ -557,8 +601,7 @@ Doar administratori. Plățile conțin date personale: răspunsurile și exportu
 - `GET /admin/bookings` are filtrul `paymentStatus`; rezervările din administrare au `priceTier`, `price` și `payment`.
 - Raportul (`/admin/reports/summary` și exporturile lui) are `revenue`: încasat (după data plății), rambursat (după
   data rambursării), net și câte plăți la preț redus / întreg; fiecare facilitate are `revenue` (net).
-- Procesatorul de plăți este simulat: o rambursare reușește imediat. Fluxul utilizatorului (prețul la rezervare,
-  plata cu cardul, rambursarea la anularea proprie) vine într-un pas separat.
+- Procesatorul de plăți este simulat: o rambursare reușește imediat.
 
 Bază de date existentă: rulează `database/migrations/2026-12-10_payments.sql` (prețurile facilităților, tabelele
 `payments` și `refunds`, tipurile noi), după `2026-12-10_notification_deliveries.sql`. Pentru date de încercare
@@ -720,7 +763,9 @@ Garanții:
 - nu se rezervă în trecut;
 - o facilitate acceptă maximum `capacity` rezervări simultane (Bazin = 4);
 - intervalele blocate (curs, eveniment, mentenanță) nu pot fi rezervate;
-- anularea / mutarea se face cu cel puțin 2 ore înainte.
+- anularea / mutarea se face cu cel puțin 2 ore înainte (o rezervare neplătită se poate anula oricând);
+- studenții și cadrele didactice au 4 rezervări pe lună la preț redus, apoi preț întreg; publicul extern plătește
+  mereu prețul întreg (vezi „Plata rezervărilor”).
 
 ### Erori
 
@@ -757,7 +802,7 @@ Fluxul unei cereri: **router → service → repository → model**.
 - Id-urile sunt numere întregi (în Swagger: UUID).
 - Facilitatea are `type` și `capacity` (4 culoare la bazin); intervalele din calendar au `capacity` și `freeSpots`.
 - `sports`, `amenities`, `description`, `imageUrl` și programul se păstrează pe fiecare facilitate (KAN-82); codurile și etichetele sunt în `app/services/facility_catalog.py`. O facilitate dezactivată nu se poate reactiva din API (Swagger nu are un endpoint pentru asta).
-- Statusurile rezervării sunt `confirmed`, `cancelled`, `completed`. Cota lunară (`/users/me/quota`) și eliberarea anticipată nu sunt implementate încă, deci `quotaRestored` este mereu `false`, iar `usesIncludedQuota` nu este returnat. Când se implementează cota, rezervările cu `replaced_booking_id` sunt mutări (nu consumă o rezervare în plus). Notificările se salvează în `notifications`, dar endpoint-ul `/notifications` vine cu Epic 8. Lista de așteptare nu are încă statusul intermediar `awaiting_transfer` din Swagger: acceptarea se face într-o singură tranzacție. QR-ul și plățile au fost scoase din proiect (la fel în Swagger-ul actualizat).
+- Statusurile rezervării în baza de date sunt `confirmed`, `cancelled`, `completed`; API-ul arată în plus `pending_payment` (rezervare confirmată în baza de date, dar încă neplătită). Eliberarea anticipată nu este implementată încă. Rezervările cu `replaced_booking_id` sunt mutări (păstrează tariful și plata, nu folosesc o rezervare la preț redus în plus). Notificările se salvează în `notifications`, dar endpoint-ul `/notifications` vine cu Epic 8. Lista de așteptare nu are încă statusul intermediar `awaiting_transfer` din Swagger: acceptarea se face într-o singură tranzacție. QR-ul a fost scos din proiect.
 - Anularea salvează motivul (`cancelReason`, max. 300 de caractere, opțional) și autorul (`cancelledBy`: `user` sau `administrator`) în coloanele `cancel_reason` și `cancelled_by` din `bookings`. `canReleaseEarly`, `replacedBookingId` și `quotaRefunded` nu sunt returnate.
 - `PATCH /users/me` modifică numele (nu există coloană pentru `mobileNumber`); `GET /users/me` nu returnează `faculty`, `department`, `campus`, `mobileNumber`.
 - Autentificare: sunt implementate doar `/auth/sso/login` și `/auth/sso/callback` (cu SSO simulat). Lipsesc `/auth/refresh`, `/auth/logout` și login-ul extern (KAN-20). Răspunsul callback-ului are în plus `redirectTo` (ruta cerută la login).

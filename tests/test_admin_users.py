@@ -101,6 +101,7 @@ def test_student_row_has_quota(client, db):
             "resetsOn": "2030-02-01",
             "priority": False,
             "limitReached": False,
+            "nextPriceTier": "reduced",
             "appliesTo": "student",
         },
     }
@@ -110,9 +111,11 @@ def test_labels_for_other_roles_and_statuses(client, db):
     set_status(db, DARIA, AccessStatus.SUSPENDED)
     set_status(db, VLAD, AccessStatus.UNVERIFIED)
     rows = {r["id"]: r for r in listing(client)["items"]}
-    assert rows[ELENA]["quotaLabel"] == "Fără limită"
-    assert rows[ELENA]["quota"]["appliesTo"] == "professor_unlimited"
-    assert rows[VLAD]["quotaLabel"] == "Fără cotă inclusă"
+    # Cadrele didactice au și ele 4 rezervări la preț redus; externii plătesc
+    # mereu prețul întreg.
+    assert rows[ELENA]["quotaLabel"] == "0 / 4 utilizate"
+    assert rows[ELENA]["quota"]["appliesTo"] == "professor"
+    assert rows[VLAD]["quotaLabel"] == "Preț întreg"
     assert rows[VLAD]["verification"] == "E-mail · neconfirmat"
     assert rows[DARIA]["verification"] == "SSO USV · suspendat"
     assert rows[ADMIN]["quotaLabel"] == "Nu se aplică"
@@ -210,7 +213,7 @@ def test_export_csv(client, db):
         "Andrei Munteanu;andrei.munteanu@student.usv.ro;Student;SSO USV · activ;"
         "1 / 4 utilizate;"
     )
-    assert lines[4].endswith(";Fără limită;2030-01-06T18:30+02:00")
+    assert lines[4].endswith(";0 / 4 utilizate;2030-01-06T18:30+02:00")
 
 
 def test_export_is_formula_safe(client, db):

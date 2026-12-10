@@ -128,11 +128,12 @@ class AuditService:
         self,
         booking: Booking,
         code: str,
-        actor: User,
+        actor: User | None,
         *,
         incident_id: int | None = None,
     ) -> AuditLogEntry:
-        """O rezervare anulată; `actor` poate fi titularul sau un administrator.
+        """O rezervare anulată; `actor` poate fi titularul, un administrator sau
+        `None` (sistemul, ex. plata neefectuată la timp).
 
         `incident_id`: închiderea de mentenanță care a anulat-o (KAN-57).
         """
@@ -144,7 +145,7 @@ class AuditService:
         return self.record(
             AuditEventType.BOOKING_CANCELLED,
             "Rezervare anulată",
-            actor_id=actor.id,
+            actor_id=actor.id if actor else None,
             description=description,
             result=_CANCELLED_BY.get(booking.cancelled_by, "Anulată"),
             reference=code,

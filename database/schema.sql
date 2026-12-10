@@ -132,6 +132,10 @@ CREATE TABLE bookings (
     cancelled_by      cancellation_source,   -- completat doar la anulare
     cancel_reason     varchar(300),          -- motivul anulării (opțional)
     replaced_booking_id integer REFERENCES bookings (id),  -- rezervarea înlocuită la o mutare
+    -- Tariful și prețul fixate la creare (NULL pentru rezervările de dinainte de plăți).
+    -- `reduced` = una dintre cele 4 rezervări ale lunii la preț redus.
+    price_tier        price_tier,
+    price             numeric(8, 2),
     created_at       timestamp      NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
     updated_at        timestamp      NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
     CONSTRAINT ck_bookings_interval CHECK (end_time > start_time)
@@ -327,6 +331,7 @@ CREATE TABLE payments (
     paid_at         timestamp,
     refunded_amount numeric(8, 2)  NOT NULL DEFAULT 0,
     receipt_number  varchar(20)    UNIQUE,   -- ex. „CH-2026-000184”, la plată
+    idempotency_key varchar(100),   -- antetul `Idempotency-Key` al plății reușite
     created_at      timestamp      NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
     updated_at      timestamp      NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
     CONSTRAINT ck_payments_amount   CHECK (amount > 0),
@@ -338,6 +343,8 @@ CREATE TABLE payments (
 CREATE INDEX ix_payments_created ON payments (created_at DESC);
 CREATE INDEX ix_payments_paid    ON payments (paid_at) WHERE paid_at IS NOT NULL;
 CREATE INDEX ix_payments_user    ON payments (user_id, created_at DESC);
+-- Plățile neîncasate care expiră (anularea automată după 15 minute).
+CREATE INDEX ix_payments_expiring ON payments (expires_at) WHERE status IN ('pending', 'failed');
 
 -- ---------- refunds ----------
 -- Rambursările (mereu integrale): cine le-a cerut, de ce și când s-au încheiat.

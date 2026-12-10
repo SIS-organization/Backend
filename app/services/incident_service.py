@@ -64,7 +64,6 @@ from app.models import (
     Notification,
     NotificationCategory,
     User,
-    UserRole,
 )
 from app.models.enums import CancellationSource
 from app.repositories.audit_log_repository import AuditLogRepository
@@ -88,6 +87,7 @@ from app.services.audit_service import AuditService, describe_slot
 from app.services.booking_service import BookingService
 from app.services.notification_delivery_service import NotificationDeliveryService
 from app.services.payment_service import PaymentService, lei
+from app.services.quota_service import is_reduced
 from app.services.waitlist_offers import WaitlistOffers
 
 # O blocare durează cel mult o săptămână; pentru mai mult se face alta, ulterior.
@@ -137,8 +137,8 @@ class Impact:
 
 
 def refunds_quota(booking: Booking) -> bool:
-    """Doar studenții au cotă lunară inclusă, deci doar lor li se restituie."""
-    return booking.user.role == UserRole.STUDENT
+    """Doar o rezervare la preț redus își restituie locul din cele 4 ale lunii."""
+    return is_reduced(booking)
 
 
 def impact_token(

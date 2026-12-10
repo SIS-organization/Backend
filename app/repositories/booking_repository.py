@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import Enum
 
-from sqlalchemy import Select, Time, cast, exists, func, or_, select
+from sqlalchemy import Select, Time, and_, cast, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.search import like_pattern, searchable
 from app.models import Booking, BookingStatus, Payment, User
-from app.models.enums import CancellationSource, PaymentStatus
+from app.models.enums import CancellationSource, PaymentStatus, PriceTier, UserRole
 
 
 class BookingScope(str, Enum):
@@ -39,6 +39,16 @@ class AdminBookingFilters:
     date_from: date | None = None  # ziua începerii, ora locală
     date_to: date | None = None
     payment_status: PaymentStatus | None = None  # starea plății rezervării
+
+
+def reduced_price_sql():
+    """Rezervarea folosește una dintre cele 4 rezervări ale lunii la preț redus.
+    Rezervările de dinainte de plăți (fără tarif) contează doar la studenți, ca
+    vechea „cotă inclusă”. Interogarea trebuie să aibă `User` în join."""
+    return or_(
+        Booking.price_tier == PriceTier.REDUCED,
+        and_(Booking.price_tier.is_(None), User.role == UserRole.STUDENT),
+    )
 
 
 def booking_code_sql():
@@ -160,11 +170,16 @@ class BookingRepository:
         return query.order_by(Booking.updated_at.desc(), Booking.id.desc())
 
     def count_user_month(self, user_id: int, month_start: datetime) -> int:
-        """Rezervările neanulate ale utilizatorului care încep în luna dată."""
+        """Rezervările neanulate la preț redus ale utilizatorului care încep în
+        luna dată (inclusiv cele în așteptarea plății)."""
         next_month = (month_start + timedelta(days=32)).replace(day=1)
         return (
             self.db.scalar(
-                select(func.count()).where(
+                select(func.count())
+                .select_from(Booking)
+                .join(User, User.id == Booking.user_id)
+                .where(
+                    reduced_price_sql(),
                     Booking.user_id == user_id,
                     Booking.status != BookingStatus.CANCELLED,
                     Booking.start_time >= month_start,
@@ -177,14 +192,16 @@ class BookingRepository:
     def count_month_by_user(
         self, user_ids: list[int], month_start: datetime
     ) -> dict[int, int]:
-        """Câte rezervări neanulate are fiecare utilizator în luna dată
-        (o singură interogare pentru o pagină întreagă de utilizatori)."""
+        """Câte rezervări neanulate la preț redus are fiecare utilizator în luna
+        dată (o singură interogare pentru o pagină întreagă de utilizatori)."""
         if not user_ids:
             return {}
         next_month = (month_start + timedelta(days=32)).replace(day=1)
         rows = self.db.execute(
             select(Booking.user_id, func.count())
+            .join(User, User.id == Booking.user_id)
             .where(
+                reduced_price_sql(),
                 Booking.user_id.in_(user_ids),
                 Booking.status != BookingStatus.CANCELLED,
                 Booking.start_time >= month_start,

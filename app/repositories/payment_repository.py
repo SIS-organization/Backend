@@ -105,6 +105,41 @@ class PaymentRepository:
         payments = self.db.scalars(select(Payment).where(Payment.booking_id.in_(ids)))
         return {p.booking_id: p for p in payments}
 
+    # ---------- plățile utilizatorului ----------
+    def list_for_user(
+        self,
+        user_id: int,
+        status: PaymentStatus | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Payment], int]:
+        """Plățile unui utilizator, cele mai noi primele. (elemente, total)."""
+        query = select(Payment).where(Payment.user_id == user_id)
+        if status is not None:
+            query = query.where(Payment.status == status)
+        total = self.db.scalar(select(func.count()).select_from(query.subquery()))
+        items = self.db.scalars(
+            _with_details(query)
+            .order_by(Payment.created_at.desc(), Payment.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        ).unique()
+        return list(items), total or 0
+
+    def lock_expired(self, now: datetime, limit: int) -> list[Payment]:
+        """Plățile neîncasate al căror termen a trecut, blocate. `SKIP LOCKED`:
+        o plată în curs de încasare (blocată de confirmare) este sărită acum și
+        reverificată la runda următoare."""
+        return list(
+            self.db.scalars(
+                _with_details(select(Payment))
+                .where(Payment.status.in_(OPEN_STATUSES), Payment.expires_at <= now)
+                .order_by(Payment.expires_at, Payment.id)
+                .limit(limit)
+                .with_for_update(of=Payment, skip_locked=True)
+            ).unique()
+        )
+
     # ---------- lista administratorului ----------
     def list_page(
         self, filters: PaymentFilters, page: int, page_size: int

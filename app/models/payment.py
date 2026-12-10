@@ -47,6 +47,9 @@ class Payment(TimestampMixin, Base):
     paid_at: Mapped[datetime | None] = mapped_column(DateTime)
     refunded_amount: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal(0))
     receipt_number: Mapped[str | None] = mapped_column(String(20), unique=True)
+    # Antetul `Idempotency-Key` al plății reușite: același key retrimis întoarce
+    # plata, fără o a doua încasare.
+    idempotency_key: Mapped[str | None] = mapped_column(String(100))
 
     booking: Mapped[Booking] = relationship()
     user: Mapped[User] = relationship()

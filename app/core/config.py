@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     sso_redirect_uri: str = "http://localhost:8000/v1/auth/sso/callback"
     sso_state_ttl_minutes: int = 10
 
+    # Plăți: cât timp e ținut intervalul până la plată și câte încercări de plată
+    # (carduri refuzate) are o rezervare.
+    payment_timeout_minutes: int = Field(default=15, ge=1, le=120)
+    payment_max_attempts: int = Field(default=5, ge=1, le=20)
+
     # Livrarea alertelor pe SMS / e-mail / push (KAN-84). Furnizorii reali nu sunt
     # încă integrați: livrarea este simulată și reușește, cu excepția canalelor
     # din `notification_simulated_failures` (ex. ["email"]), pentru demonstrații.

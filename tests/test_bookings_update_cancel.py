@@ -72,7 +72,10 @@ def test_cancel_sets_status_cancelled(client, db):
     assert body["booking"]["status"] == "cancelled"
     assert body["booking"]["canCancel"] is False
     assert body["booking"]["cancelledAt"] is not None
-    assert body["quotaRestored"] is False and body["waitlistNotified"] == 0
+    # Rezervarea studentului (fără tarif, de dinainte de plăți) era „la preț
+    # redus”, deci locul se restituie; nu s-a plătit nimic, deci fără rambursare.
+    assert body["quotaRestored"] is True and body["waitlistNotified"] == 0
+    assert body["refund"] is None
     # rămâne în istoric (soft delete)
     history = client.get("/v1/bookings?scope=history", headers=headers(ANDREI)).json()
     assert history["totalItems"] == 1

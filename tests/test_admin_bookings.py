@@ -257,6 +257,7 @@ def test_details_with_history_and_student_quota(client, db):
         "resetsOn": "2030-02-01",
         "priority": False,
         "limitReached": False,
+        "nextPriceTier": "reduced",
         "appliesTo": "student",
     }
     assert data["usesIncludedQuota"] is True
@@ -264,15 +265,22 @@ def test_details_with_history_and_student_quota(client, db):
 
 
 @pytest.mark.parametrize(
-    ("user", "applies_to", "priority"),
-    [(ELENA, "professor_unlimited", True), (VLAD, "external_none", False)],
+    ("user", "applies_to", "priority", "numbers", "tier"),
+    [
+        # Cadrele didactice au tot 4 rezervări la preț redus (cu prioritate); o
+        # rezervare de dinainte de plăți (fără tarif) nu se socotește la ele.
+        (ELENA, "professor", True, (4, 4, 0), "reduced"),
+        # Publicul extern plătește mereu prețul întreg.
+        (VLAD, "external_none", False, (None, None, 0), "full"),
+    ],
 )
-def test_quota_for_other_roles(client, db, user, applies_to, priority):
+def test_quota_for_other_roles(client, db, user, applies_to, priority, numbers, tier):
     mine = booking(db, user)
     data = client.get(f"{URL}/{mine.id}", headers=headers(ADMIN)).json()
     quota = data["userQuota"]
     assert (quota["appliesTo"], quota["priority"]) == (applies_to, priority)
-    assert (quota["included"], quota["remaining"], quota["used"]) == (None, None, 1)
+    assert (quota["included"], quota["remaining"], quota["used"]) == numbers
+    assert quota["nextPriceTier"] == tier
     assert data["usesIncludedQuota"] is False
 
 

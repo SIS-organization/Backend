@@ -60,8 +60,11 @@ def make_payment(
     created_at: datetime = datetime(2030, 1, 5, 11, 50),
     receipt: str | None = "auto",
 ) -> Payment:
-    """O plată inserată direct (plătită implicit, cu chitanță și card)."""
+    """O plată inserată direct (plătită implicit, cu chitanță și card); rezervarea
+    primește același tarif și preț."""
     paid = status in (PaymentStatus.SUCCEEDED, PaymentStatus.REFUNDED)
+    booking.price_tier = tier
+    booking.price = Decimal(amount)
     payment = Payment(
         booking_id=booking.id,
         user_id=booking.user_id,
@@ -715,7 +718,15 @@ def facility_body(**overrides) -> dict:
     }
 
 
+def set_prices(db, facility_id=TEREN, full="40.00", reduced="15.00") -> None:
+    """Prețurile unei facilități (în teste, cele din seed sunt 0)."""
+    facility = db.get(Facility, facility_id)
+    facility.full_price, facility.reduced_price = Decimal(full), Decimal(reduced)
+    db.commit()
+
+
 def test_facility_prices_are_saved_and_shown(client, db):
+    set_prices(db)
     response = client.post(
         "/v1/admin/facilities", json=facility_body(), headers=headers(ADMIN)
     )
@@ -755,6 +766,7 @@ def test_invalid_prices(client, overrides, code):
 
 
 def test_price_change_is_logged(client, db):
+    set_prices(db)
     facility = db.get(Facility, TEREN)
     body = {
         "name": facility.name,

@@ -1,12 +1,16 @@
 """Endpoint-uri pentru rezervări: CRUD (cerința 3.6)."""
 
 import math
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Response, status
 
+from app.core.exceptions import NotFoundError
+from app.core.time import to_local_naive
 from app.models import BookingStatus
 from app.repositories.booking_repository import BookingScope
+from app.repositories.facility_repository import FacilityRepository
 from app.routers.dependencies import CurrentUser, DbSession
 from app.schemas.booking import (
     BookingCreate,
@@ -16,7 +20,11 @@ from app.schemas.booking import (
     CancelRequest,
     CancelResult,
 )
+from app.schemas.payment import PriceQuoteOut
 from app.services.booking_service import BookingService
+from app.services.payment_flow_service import PaymentFlowService
+from app.services.payment_service import PaymentService
+from app.services.quota_service import is_reduced
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
 
@@ -37,9 +45,35 @@ def create_booking(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> BookingOut:
     service = BookingService(db)
-    booking = service.create(user, body.facility_id, body.start_time, body.end_time)
+    booking = service.create(
+        user, body.facility_id, body.start_time, body.end_time, body.expected_price
+    )
     response.headers["Location"] = f"/v1/bookings/{booking.id}"
     return service.present(booking)
+
+
+@router.get(
+    "/price-quote",
+    response_model=PriceQuoteOut,
+    summary="Prețul unei rezervări",
+    description=(
+        "Cât ar plăti utilizatorul curent pentru intervalul ales: preț redus (primele "
+        "4 rezervări ale lunii pentru studenți și cadre didactice) sau preț întreg. "
+        "Valoarea se retrimite în `POST /bookings` ca `expectedPrice`."
+    ),
+)
+def price_quote(
+    user: CurrentUser,
+    db: DbSession,
+    facility_id: Annotated[int, Query(alias="facilityId", ge=1, le=2_147_483_647)],
+    start_time: Annotated[datetime, Query(alias="startTime")],
+) -> PriceQuoteOut:
+    facility = FacilityRepository(db).get(facility_id)
+    if facility is None:
+        raise NotFoundError(f"Facilitatea {facility_id} nu există.")
+    return PaymentFlowService(db).price_quote(
+        user, facility, to_local_naive(start_time)
+    )
 
 
 @router.get(
@@ -60,8 +94,9 @@ def list_bookings(
     items, total = service.list_for_user(
         user, scope, page, page_size, booking_status, facility_id
     )
+    payments = service.payments.by_bookings(b.id for b in items)
     return BookingPage(
-        items=[service.present(b) for b in items],
+        items=[service.present(b, payments.get(b.id)) for b in items],
         page=page,
         page_size=page_size,
         total_items=total,
@@ -101,9 +136,12 @@ def cancel_booking(
     body: CancelRequest | None = None,
 ) -> CancelResult:
     service = BookingService(db)
-    booking, notified = service.cancel(user, booking_id, body.reason if body else None)
+    booking, notified, refund = service.cancel(
+        user, booking_id, body.reason if body else None
+    )
     return CancelResult(
         booking=service.present(booking),
-        quota_restored=False,
+        quota_restored=is_reduced(booking),
         waitlist_notified=notified,
+        refund=PaymentService.present_refund(refund) if refund else None,
     )
