@@ -291,6 +291,8 @@ CREATE TABLE notifications (
     updated_at        timestamp             NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest')
 );
 CREATE INDEX ix_notifications_user_created ON notifications (user_id, created_at DESC);
+-- Notificările necitite ale unui utilizator (insigna din meniu, KAN-50).
+CREATE INDEX ix_notifications_user_unread  ON notifications (user_id) WHERE read_at IS NULL;
 
 -- ---------- notification_deliveries ----------
 -- Livrarea notificărilor pe canalele externe (KAN-84): un rând per notificare și canal,

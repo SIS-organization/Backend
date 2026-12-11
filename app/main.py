@@ -20,6 +20,7 @@ from app.routers import (
     booking_router,
     facility_router,
     health_router,
+    notification_router,
     payment_router,
     sso_mock_router,
     user_router,
@@ -140,6 +141,7 @@ def create_app() -> FastAPI:
         waitlist_router,
         user_router,
         payment_router,
+        notification_router,
         admin_router,
     ):
         app.include_router(router_module.router, prefix="/v1")

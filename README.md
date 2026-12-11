@@ -598,6 +598,36 @@ secunde e-mailul apare în Mailpit.
 Bază de date existentă: rulează `database/migrations/2026-12-10_booking_emails.sql` (coloana
 `bookings.reminder_sent_at` și indexul ei).
 
+### Centrul de notificări (KAN-50)
+
+Utilizatorul își vede notificările din aplicație (confirmări, remindere, anulări, oferte din lista de așteptare,
+activități USV, mentenanță, incidente, plăți) și le marchează ca citite. Toate endpoint-urile cer autentificare și
+lucrează doar cu notificările utilizatorului curent: o notificare a altcuiva primește același `404
+NOTIFICATION_NOT_FOUND` ca una inexistentă.
+
+| Metodă | Cale | Ce face |
+|---|---|---|
+| GET | `/notifications?tab=&read=&category=&page=&pageSize=` | notificările, cele mai noi primele, cu `unreadCount` (totalul necititelor, indiferent de filtre) |
+| GET | `/notifications/unread-count` | `{"unreadCount": 3}`, pentru insigna din meniu |
+| POST | `/notifications/read-all` | marchează toate ca citite (`204`) |
+| GET | `/notifications/{id}` | o notificare (nu o marchează ca citită) |
+| PATCH | `/notifications/{id}` | `{"read": true}` = citită, `{"read": false}` = din nou necitită |
+
+- Taburile: `all` (implicit), `unread`, `bookings` (confirmare, reminder, anulare, plăți), `waitlist` (oferte),
+  `campus_incidents` (activități USV, mentenanță, incidente, redeschideri). Tabul, `read` și `category` se combină;
+  o combinație imposibilă întoarce o listă goală.
+- Fiecare notificare are `priority` (`urgent` doar pentru incidentele urgente), `read` / `readAt`, `deliveredVia`
+  (`in_app` plus canalele externe pe care a fost trimisă cu succes, ex. `email`) și `related` (rezervarea,
+  facilitatea, intrarea din lista de așteptare, incidentul).
+- `action`: pentru o ofertă din lista de așteptare încă deschisă – `accept_waitlist_offer` („Solicită mutarea la
+  HH:MM” / „Rezervă intervalul de la HH:MM”, `href` = `/waitlist/{id}/accept`), împreună cu `offer` (intervalul
+  actual, cel oferit, `replacesNotAdds`, `offerExpiresAt`); pentru o rezervare confirmată care nu s-a încheiat –
+  `open_booking` („Vezi rezervarea”, `href` = `/bookings/{id}`); altfel `null`.
+- O notificare deja citită își păstrează momentul primei citiri; `read-all` atinge doar notificările utilizatorului.
+
+Bază de date existentă: rulează `database/migrations/2026-12-11_notifications_unread.sql` (indexul notificărilor
+necitite, pentru contorul din meniu).
+
 ### Plata rezervărilor (utilizatori)
 
 | Metodă | Cale | Descriere |
