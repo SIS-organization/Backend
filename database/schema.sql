@@ -17,6 +17,7 @@ DROP TYPE IF EXISTS user_role, facility_type, booking_status, block_reason, canc
                     delivery_status, payment_status, price_tier, refund_status CASCADE;
 DROP FUNCTION IF EXISTS set_updated_at() CASCADE;
 DROP FUNCTION IF EXISTS prevent_audit_log_change() CASCADE;
+DROP FUNCTION IF EXISTS check_booking_capacity() CASCADE;
 
 -- ---------- Tipuri enumerate ----------
 CREATE TYPE user_role      AS ENUM ('student', 'professor', 'external', 'administrator');
@@ -396,6 +397,41 @@ CREATE INDEX ix_audit_log_target     ON audit_log (target_user_id, occurred_at D
 CREATE INDEX ix_audit_log_facility   ON audit_log (facility_id, occurred_at DESC) WHERE facility_id IS NOT NULL;
 CREATE INDEX ix_audit_log_incident   ON audit_log (incident_id) WHERE incident_id IS NOT NULL;
 
+-- ---------- Regula anti-suprapunere pentru rezervări (KAN-14) ----------
+-- La o facilitate pot exista în același timp cel mult `capacity` rezervări active
+-- (ex. 1 la teren, 4 culoare la bazin). Aplicația verifică deja regula înainte de
+-- salvare; baza de date o garantează și ea, pentru orice scriere (cereri simultane,
+-- scripturi, pgAdmin). O încălcare dă eroarea `exclusion_violation` (23P01) cu
+-- constrângerea `bookings_capacity`, pe care aplicația o transformă în 409.
+CREATE FUNCTION check_booking_capacity() RETURNS trigger AS $$
+DECLARE
+    v_capacity integer;
+    v_taken    integer;
+BEGIN
+    -- Blocăm rândul facilității: două tranzacții care rezervă la aceeași facilitate
+    -- se verifică pe rând (aceeași ordine ca în aplicație, deci fără blocaj reciproc).
+    SELECT capacity INTO v_capacity FROM facilities WHERE id = NEW.facility_id FOR UPDATE;
+    IF v_capacity IS NULL THEN
+        RETURN NEW;  -- facilitate inexistentă: o refuză cheia străină
+    END IF;
+
+    SELECT count(*) INTO v_taken
+      FROM bookings b
+     WHERE b.facility_id = NEW.facility_id
+       AND b.status = 'confirmed'
+       AND b.id <> NEW.id
+       AND b.start_time < NEW.end_time
+       AND b.end_time > NEW.start_time;
+
+    IF v_taken >= v_capacity THEN
+        RAISE EXCEPTION 'Intervalul %–% este deja rezervat la facilitatea % (capacitate %).',
+                NEW.start_time, NEW.end_time, NEW.facility_id, v_capacity
+            USING ERRCODE = 'exclusion_violation', CONSTRAINT = 'bookings_capacity';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 -- Jurnalul nu poate fi modificat sau șters rând cu rând.
 CREATE FUNCTION prevent_audit_log_change() RETURNS trigger AS $$
 BEGIN
@@ -432,6 +468,11 @@ CREATE TABLE notification_preferences (
 CREATE TRIGGER trg_users_updated_at                  BEFORE UPDATE ON users                  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_facilities_updated_at             BEFORE UPDATE ON facilities             FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_bookings_updated_at               BEFORE UPDATE ON bookings               FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+-- KAN-14: cel mult `capacity` rezervări active suprapuse la aceeași facilitate.
+CREATE TRIGGER trg_bookings_capacity
+    BEFORE INSERT OR UPDATE OF facility_id, start_time, end_time, status ON bookings
+    FOR EACH ROW WHEN (NEW.status = 'confirmed')
+    EXECUTE FUNCTION check_booking_capacity();
 CREATE TRIGGER trg_blocked_slots_updated_at          BEFORE UPDATE ON blocked_slots          FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_waitlist_entries_updated_at       BEFORE UPDATE ON waitlist_entries       FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_notifications_updated_at          BEFORE UPDATE ON notifications          FOR EACH ROW EXECUTE FUNCTION set_updated_at();

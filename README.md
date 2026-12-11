@@ -658,6 +658,24 @@ pornit pentru toate categoriile.
 Bază de date existentă: rulează `database/migrations/2026-12-11_notification_preferences.sql` (tabela
 `notification_preferences`).
 
+### Regula anti-suprapunere în baza de date (KAN-14)
+
+La o facilitate pot exista în același timp cel mult `capacity` rezervări active (1 la teren, 4 culoare la bazin
+etc.). Aplicația verifică regula înainte de salvare (`SLOT_ALREADY_BOOKED`); acum o garantează și PostgreSQL,
+pentru orice scriere: cereri simultane, scripturi sau modificări din pgAdmin.
+
+- Triggerul `trg_bookings_capacity` (funcția `check_booking_capacity()`) pornește la `INSERT` și la schimbarea
+  facilității, intervalului sau stării unei rezervări active. Blochează rândul facilității, numără rezervările
+  active care se suprapun (fără rezervarea însăși) și refuză dacă s-ar depăși capacitatea.
+- Eroarea are codul `23P01` (`exclusion_violation`) și constrângerea `bookings_capacity`; API-ul o întoarce ca
+  `409 SLOT_ALREADY_BOOKED` (cu `waitlistAvailable`), la fel ca verificarea aplicației.
+- Intervalele lipite (10:00–11:00 și 11:00–12:00) sunt permise; rezervările anulate nu ocupă loc.
+- Două tranzacții simultane pe același interval: a doua așteaptă blocarea facilității și este refuzată după
+  commit-ul primei (`tests/test_booking_capacity.py`).
+
+Bază de date existentă: rulează `database/migrations/2026-12-11_booking_capacity.sql`. Fișierul conține la final
+și o interogare (comentată) care arată rezervările existente care depășesc deja capacitatea.
+
 ### Plata rezervărilor (utilizatori)
 
 | Metodă | Cale | Descriere |

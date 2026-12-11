@@ -130,7 +130,9 @@ def test_counts_use_the_same_filters(client, db):
     booking(db, day=8)
     booking(db, day=9)
     booking(db, day=3)
-    booking(db, DARIA, day=8)
+    booking(
+        db, DARIA, day=8, hour=11
+    )  # alt interval: terenul are o singură rezervare pe oră
     booking(db, ANDREI, day=10, status=BookingStatus.CANCELLED)
     waiting(db, ANDREI, day=8, hour=12)
     waiting(db, DARIA, day=8, hour=12)

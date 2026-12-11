@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import get_settings
@@ -29,6 +30,16 @@ from app.routers import (
 from app.services import notification_worker
 
 PROBLEM_JSON = "application/problem+json"
+
+
+# Constrângerea din `schema.sql` (triggerul `trg_bookings_capacity`, KAN-14).
+BOOKING_CAPACITY_CONSTRAINT = "bookings_capacity"
+
+
+def _constraint(exc: IntegrityError) -> str | None:
+    """Numele constrângerii încălcate, raportat de PostgreSQL (sau None)."""
+    diag = getattr(exc.orig, "diag", None)
+    return getattr(diag, "constraint_name", None)
 
 
 def _problem(
@@ -104,6 +115,22 @@ def create_app() -> FastAPI:
             # RFC 6750: un 401 pentru Bearer trebuie să spună schema așteptată.
             headers={"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None,
         )
+
+    @app.exception_handler(IntegrityError)
+    async def handle_integrity(request: Request, exc: IntegrityError) -> JSONResponse:
+        """Regula anti-suprapunere din baza de date (KAN-14) devine 409, la fel ca
+        verificarea din aplicație. Apare doar dacă două cereri simultane trec
+        amândouă de verificarea aplicației; tranzacția a doua este anulată."""
+        if _constraint(exc) == BOOKING_CAPACITY_CONSTRAINT:
+            return _problem(
+                request,
+                409,
+                "Conflict",
+                "SLOT_ALREADY_BOOKED",
+                "Intervalul este deja rezervat.",
+                extensions={"waitlistAvailable": True},
+            )
+        raise exc  # alte încălcări: eroare internă (500), ca până acum
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation(
