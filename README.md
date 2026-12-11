@@ -634,6 +634,30 @@ NOTIFICATION_NOT_FOUND` ca una inexistentă.
 Bază de date existentă: rulează `database/migrations/2026-12-11_notifications_unread.sql` (indexul notificărilor
 necitite, pentru contorul din meniu).
 
+### Preferințele de notificare (KAN-52)
+
+`GET /users/me/notification-preferences` întoarce comutatoarele pe canale și matricea „Categorie × Canal”;
+`PUT` cu aceeași formă (ambele părți opționale) salvează doar ce s-a trimis. Fără preferințe salvate, e-mailul e
+pornit pentru toate categoriile.
+
+```json
+{ "channels": { "email": { "enabled": false } },
+  "categories": [ { "category": "reminder", "channels": ["in_app"] } ] }
+```
+
+- **E-mailul** se poate opri general sau pe categorii. Preferința se aplică la punerea în coadă
+  (`NotificationDeliveryService.enqueue`), deci pentru orice notificare: confirmări, remindere, anulări, plăți,
+  incidente.
+- **Urgențele nu dispar:** `incident_urgent` păstrează mereu e-mailul (o cerere care îl scoate primește
+  `422 URGENT_CHANNEL_REQUIRED`), iar urgențele pleacă pe e-mail chiar și cu e-mailul oprit general.
+- **În aplicație** nu se poate opri (`422 IN_APP_REQUIRED`): centrul de notificări păstrează istoricul.
+- **Push și SMS** nu sunt disponibile (nu există dispozitive sau numere de telefon salvate): apar oprite, iar
+  pornirea lor primește `422 CHANNEL_UNAVAILABLE` (cu `extensions.channel`).
+- O cerere respinsă nu salvează nimic; categoriile netrimise rămân neschimbate.
+
+Bază de date existentă: rulează `database/migrations/2026-12-11_notification_preferences.sql` (tabela
+`notification_preferences`).
+
 ### Plata rezervărilor (utilizatori)
 
 | Metodă | Cale | Descriere |

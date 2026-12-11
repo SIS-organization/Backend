@@ -7,7 +7,7 @@
 -- Toate orele se păstrează ca timp local (Europe/Bucharest), fără fus orar.
 -- =====================================================================
 
-DROP TABLE IF EXISTS refunds, payments, admin_preferences, audit_log, notification_deliveries, notifications, waitlist_entries, waitlist_notifications,
+DROP TABLE IF EXISTS refunds, payments, notification_preferences, admin_preferences, audit_log, notification_deliveries, notifications, waitlist_entries, waitlist_notifications,
                      blocked_slots, incidents, university_activities,
                      bookings, facilities, users CASCADE;
 DROP TYPE IF EXISTS user_role, facility_type, booking_status, block_reason, cancellation_source,
@@ -416,6 +416,18 @@ CREATE TABLE admin_preferences (
     updated_at                        timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest')
 );
 
+-- ---------- notification_preferences ----------
+-- Canalele alese de utilizator pentru notificări (KAN-52; Swagger: NotificationPreferences).
+-- Un rând per utilizator, creat la prima salvare; fără rând = e-mail pornit peste tot.
+-- În aplicație nu se poate opri; incidentele urgente pleacă mereu și pe e-mail.
+CREATE TABLE notification_preferences (
+    user_id                integer        PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    email_enabled          boolean        NOT NULL DEFAULT true,
+    email_muted_categories varchar(40)[]  NOT NULL DEFAULT '{}',   -- categoriile fără e-mail
+    created_at             timestamp      NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
+    updated_at             timestamp      NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest')
+);
+
 -- ---------- Triggere pentru updated_at ----------
 CREATE TRIGGER trg_users_updated_at                  BEFORE UPDATE ON users                  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_facilities_updated_at             BEFORE UPDATE ON facilities             FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -428,4 +440,5 @@ CREATE TRIGGER trg_incidents_updated_at              BEFORE UPDATE ON incidents 
 CREATE TRIGGER trg_notification_deliveries_updated_at BEFORE UPDATE ON notification_deliveries FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_payments_updated_at               BEFORE UPDATE ON payments               FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_admin_preferences_updated_at      BEFORE UPDATE ON admin_preferences      FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER trg_notification_preferences_updated_at BEFORE UPDATE ON notification_preferences FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_audit_log_append_only             BEFORE UPDATE OR DELETE ON audit_log    FOR EACH ROW EXECUTE FUNCTION prevent_audit_log_change();

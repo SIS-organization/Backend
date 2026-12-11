@@ -28,6 +28,7 @@ from app.models.facility import Facility
 from app.models.incident import Incident
 from app.models.notification import Notification
 from app.models.notification_delivery import NotificationDelivery
+from app.models.notification_preferences import NotificationPreferences
 from app.models.payment import Payment, Refund
 from app.models.university_activity import UniversityActivity
 from app.models.user import User
@@ -54,6 +55,7 @@ __all__ = [
     "Notification",
     "NotificationCategory",
     "NotificationDelivery",
+    "NotificationPreferences",
     "Payment",
     "PaymentStatus",
     "PriceTier",

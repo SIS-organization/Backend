@@ -39,6 +39,9 @@ from app.repositories.notification_delivery_repository import (
 )
 from app.schemas.notification_delivery import NotificationDeliveryOut
 from app.services.audit_service import AuditService
+from app.services.notification_preferences_service import (
+    NotificationPreferencesService,
+)
 from app.services.notification_senders import (
     CHANNEL_LABEL,
     DeliveryError,
@@ -72,6 +75,8 @@ class NotificationDeliveryService:
         self.deliveries = NotificationDeliveryRepository(db)
         self.audit = AuditService(db)
         self.sender = sender or get_sender()
+        # Preferințele destinatarilor (KAN-52), citite o singură dată fiecare.
+        self.preferences = NotificationPreferencesService(db)
 
     # ---------- coada ----------
     def enqueue(
@@ -84,11 +89,17 @@ class NotificationDeliveryService:
 
         Nu face commit și nu trimite nimic: livrările pleacă după commit, din
         procesul din fundal. Canalele necunoscute și `in_app` sunt ignorate.
+        E-mailul se sare dacă destinatarul l-a oprit pentru această categorie
+        (KAN-52); incidentele urgente pleacă oricum.
         """
         now = now_local()
         added = []
         for channel in dict.fromkeys(channels):
             if channel not in EXTERNAL_CHANNELS:
+                continue
+            if channel == "email" and not self.preferences.email_allowed(
+                notification.user_id, notification.category
+            ):
                 continue
             added.append(
                 self.deliveries.add(

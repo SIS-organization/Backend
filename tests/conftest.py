@@ -92,7 +92,8 @@ def clean_bookings():
     with SessionLocal() as db:
         db.execute(
             text(
-                "TRUNCATE refunds, payments, admin_preferences, audit_log, "
+                "TRUNCATE refunds, payments, admin_preferences, "
+                "notification_preferences, audit_log, "
                 "notifications, "
                 "waitlist_entries, bookings, blocked_slots, incidents, "
                 "university_activities "
