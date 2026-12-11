@@ -570,6 +570,12 @@ niciodată din cauza serverului de e-mail. Toate apar în „Jurnal și notific�
   deci două procese nu-l trimit de două ori). Nu primesc reminder: rezervările neplătite, anulate, eliberate anticipat,
   deja începute și cele făcute chiar în fereastra de 2 ore (au primit confirmarea cu aceleași detalii). Mutarea
   rezervării (`PATCH`) golește `reminder_sent_at`, ca noul interval să aibă reminderul lui.
+- Job-ul reminderelor (KAN-51) este un pas al fiecărei runde a procesului din fundal (implicit la 15 secunde):
+  reminderul se creează și pleacă pe e-mail în aceeași rundă, deci cel mult 15 secunde după momentul stabilit
+  (`REMINDER_LEAD_MINUTES` înainte de început). Dacă aplicația a fost oprită la momentul stabilit, reminderul pleacă
+  la prima rundă după pornire, cât timp rezervarea nu a început. Pașii rundei (plăți expirate, remindere, livrări)
+  sunt independenți: o eroare într-unul nu le oprește pe celelalte, iar o rezervare cu o problemă este reîncercată
+  la runda următoare fără să blocheze reminderele altora (`tests/test_reminders.py`).
 - E-mailul are text simplu și HTML (subiect „USV Sport · {titlu}”, salutul, textul notificării, butonul „Vezi
   rezervările tale” spre `{FRONTEND_URL}/programari`). Tot textul din baza de date este escapat în HTML, iar
   subiectul nu poate conține rânduri noi (fără antete străine, ex. `Bcc`).

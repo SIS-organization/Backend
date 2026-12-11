@@ -8,13 +8,18 @@ aceeași rundă), apoi trimite livrările din coadă și pe cele a căror reînc
 venit. Fiecare rundă folosește o sesiune proprie și rulează
 într-un fir separat, ca să nu blocheze cererile HTTP.
 
-O eroare într-o rundă (ex. baza de date indisponibilă) este scrisă în log, iar
-procesul continuă la runda următoare; livrările rămân în coadă, nu se pierd.
+Cei trei pași sunt independenți: o eroare într-unul (ex. la anularea plăților)
+este scrisă în log, iar ceilalți rulează mai departe în aceeași rundă, ca
+reminderele (KAN-51) și livrările să plece la timp. O eroare a întregii runde
+(ex. baza de date indisponibilă) este scrisă în log, iar procesul continuă la
+runda următoare; livrările și reminderele rămân de făcut, nu se pierd.
 """
 
 import asyncio
 import logging
+from collections.abc import Callable
 
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
@@ -30,9 +35,22 @@ def run_once() -> int:
     """O rundă: anulează plățile expirate, adaugă reminderele, apoi trimite
     livrările scadente; întoarce câte livrări a încercat."""
     with SessionLocal() as db:
-        PaymentFlowService(db).expire_due()
-        BookingNotices(db).send_due_reminders()
-        return NotificationDeliveryService(db).process_due()
+        _step(db, "anularea plăților expirate", PaymentFlowService(db).expire_due)
+        _step(db, "reminderele", BookingNotices(db).send_due_reminders)
+        attempted = _step(
+            db, "livrarea notificărilor", NotificationDeliveryService(db).process_due
+        )
+        return attempted or 0
+
+
+def _step(db: Session, name: str, action: Callable[[], int | None]) -> int | None:
+    """Un pas al rundei; la eroare: rollback, log și trecerea la pasul următor."""
+    try:
+        return action()
+    except Exception:  # noqa: BLE001 – pașii următori rulează oricum
+        db.rollback()
+        logger.exception("Pasul „%s” a eșuat în această rundă.", name)
+        return None
 
 
 async def run_forever() -> None:

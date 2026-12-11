@@ -13,6 +13,7 @@ eșuează niciodată pentru că serverul de e-mail nu răspunde.
   începutul rezervării, o singură dată pe rezervare.
 """
 
+import logging
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -22,6 +23,8 @@ from app.core.time import now_local
 from app.models import Booking, Notification, NotificationCategory, Refund
 from app.repositories.booking_repository import BookingRepository
 from app.services.notification_delivery_service import NotificationDeliveryService
+
+logger = logging.getLogger(__name__)
 
 # Câte remindere trimite o rundă a procesului din fundal.
 REMINDER_BATCH = 100
@@ -100,14 +103,30 @@ class BookingNotices:
     # ---------- reminderul ----------
     def send_due_reminders(self, limit: int = REMINDER_BATCH) -> int:
         """Remindere pentru rezervările care încep curând; face commit.
-        Întoarce câte remindere a pus în coadă."""
+        Întoarce câte remindere a pus în coadă.
+
+        Job-ul programat (KAN-51): rulează la fiecare rundă a procesului din
+        fundal, deci reminderul pleacă la cel mult un interval al procesului
+        (implicit 15 s) după momentul stabilit (`reminder_lead_minutes` înainte de
+        început). Fiecare rezervare are propriul punct de salvare: o rezervare cu
+        o problemă este scrisă în log și reîncercată la runda următoare, fără să
+        oprească reminderele celorlalte.
+        """
         now = now_local()
         lead = timedelta(minutes=self.settings.reminder_lead_minutes)
         due = BookingRepository(self.db).lock_reminders_due(now, lead, limit)
+        sent = 0
         for booking in due:
-            self._remind(booking, now)
+            try:
+                with self.db.begin_nested():
+                    self._remind(booking, now)
+                sent += 1
+            except Exception:  # noqa: BLE001 – celelalte remindere continuă
+                logger.exception(
+                    "Reminderul rezervării %s nu a putut fi pregătit.", booking.id
+                )
         self.db.commit()
-        return len(due)
+        return sent
 
     def _remind(self, booking: Booking, now: datetime) -> None:
         """Reminderul unei rezervări (fără commit)."""
