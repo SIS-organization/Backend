@@ -16,15 +16,15 @@ INSERT INTO facilities (name, type, capacity, location, description, sports, ame
                         full_price, reduced_price) VALUES
     ('Teren',         'football_field', 1, 'Campus USV',
      'Teren de fotbal · Vestiare · Nocturnă',
-     ARRAY['football'], ARRAY['changing_rooms', 'floodlights'], 40.00, 15.00),
+     ARRAY['football'], ARRAY['changing_rooms', 'floodlights'], 250.00, 125.00),
     ('Sală fitness',  'gym',            1, 'Campus USV',
      'Aparate cardio · Greutăți · Vestiare',
-     ARRAY['fitness'], ARRAY['changing_rooms', 'showers', 'cardio', 'weights'], 25.00, 10.00),
+     ARRAY['fitness'], ARRAY['changing_rooms', 'showers', 'cardio', 'weights'], 250.00, 125.00),
     ('Bazin',         'swimming_pool',  4, 'Campus USV',   -- 4 culoare = 4 rezervări simultane
      'Bazin acoperit · Culoare de înot · Vestiare',
      ARRAY['swimming'], ARRAY['changing_rooms', 'showers', 'swim_lanes', 'accessibility'],
-     30.00, 12.00),
+     60.00, 30.00),
     ('Sală de sport', 'sports_hall',    1, 'Campus USV',
      'Sală polivalentă · Baschet · Volei',
      ARRAY['basketball', 'volleyball'],
-     ARRAY['changing_rooms', 'bleachers', 'sports_flooring', 'accessibility'], 35.00, 15.00);
+     ARRAY['changing_rooms', 'bleachers', 'sports_flooring', 'accessibility'], 250.00, 125.00);

@@ -16,21 +16,28 @@ Aplicația de bază cu **operații CRUD pentru entitatea `Booking`**.
    .venv\Scripts\activate
    pip install -r requirements-dev.txt
    ```
-2. **Baza de date** — în pgAdmin creează baza `db_campus_sports`, apoi în *Query Tool* rulează,
-   pe rând, `database/schema.sql` și `database/seed.sql`.
-   Dacă ai deja baza creată și vrei să păstrezi datele, rulează doar scripturile din
-   `database/migrations/`, în ordinea datei din nume (de exemplu `2026-11-19_booking_cancellation.sql`,
-   care adaugă motivul și autorul anulării, `2026-12-03_admin_tables.sql`, cu tabelele pentru administrare,
-   `2026-12-04_user_access.sql`, cu starea accesului utilizatorilor, `2026-12-04_facility_admin.sql`, cu
-   sporturile, dotările și programul fiecărei facilități, sau `2026-12-04_reports_preferences.sql`, cu
-   preferințele administratorilor).
-3. **Configurare** — copiază `.env.example` ca `.env`, pune parola ta de PostgreSQL și
+2. **Configurare** — copiază `.env.example` ca `.env`, pune parola ta de PostgreSQL și
    o cheie secretă pentru JWT (**obligatorie**, minim 32 de caractere; fără ea aplicația nu pornește):
    ```
    python -c "import secrets; print(secrets.token_urlsafe(48))"
    ```
    Rezultatul îl pui în `.env` la `JWT_SECRET=`. Cheia nu se urcă pe GitHub și e diferită pe fiecare mediu.
-   După un `git pull`, rulează `pip install -r requirements-dev.txt` (a apărut PyJWT).
+   După un `git pull`, rulează `pip install -r requirements-dev.txt` (au apărut PyJWT și Alembic).
+3. **Baza de date** — în pgAdmin creează baza goală `db_campus_sports`, apoi, din folderul proiectului
+   (terminalul din PyCharm, cu `.venv` activat):
+   ```
+   alembic upgrade head
+   ```
+   Comanda creează toate tabelele (migrările Alembic, vezi „Migrări Alembic (KAN-15)”). Apoi, în pgAdmin ->
+   *Query Tool*, rulează `database/seed.sql` (utilizatorii și facilitățile de pornire).
+   Varianta veche încă merge: `database/schema.sql` și apoi `database/seed.sql`, în *Query Tool*; după ea
+   rulează o dată `alembic stamp 0001`, ca Alembic să știe că baza este la zi.
+   Dacă ai deja baza creată și vrei să păstrezi datele, rulează doar scripturile din
+   `database/migrations/`, în ordinea datei din nume (de exemplu `2026-11-19_booking_cancellation.sql`,
+   care adaugă motivul și autorul anulării, `2026-12-03_admin_tables.sql`, cu tabelele pentru administrare,
+   `2026-12-04_user_access.sql`, cu starea accesului utilizatorilor, `2026-12-04_facility_admin.sql`, cu
+   sporturile, dotările și programul fiecărei facilități, sau `2026-12-04_reports_preferences.sql`, cu
+   preferințele administratorilor), apoi marcheaz-o pentru Alembic cu `alembic stamp 0001`.
 4. **Pornire server**
    ```
    uvicorn app.main:app --reload
@@ -676,6 +683,38 @@ pentru orice scriere: cereri simultane, scripturi sau modificări din pgAdmin.
 Bază de date existentă: rulează `database/migrations/2026-12-11_booking_capacity.sql`. Fișierul conține la final
 și o interogare (comentată) care arată rezervările existente care depășesc deja capacitatea.
 
+### Migrări Alembic (KAN-15)
+
+Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic.ini`, migrările în
+`database/alembic/versions/`. Adresa bazei se citește din `DATABASE_URL` (fișierul `.env`), nu din
+`alembic.ini`, deci parola nu ajunge pe GitHub. Comenzile se rulează din folderul proiectului, cu `.venv` activat:
+
+| Comandă | Ce face |
+|---|---|
+| `alembic upgrade head` | aplică migrările care lipsesc (pe o bază goală creează toată schema) |
+| `alembic current` | arată revizia la care este baza (`0001 (head)` = la zi) |
+| `alembic history` | lista migrărilor |
+| `alembic stamp 0001` | marchează o bază creată înainte fără Alembic ca fiind la revizia 0001, fără să schimbe nimic |
+| `alembic upgrade head --sql` | afișează SQL-ul migrărilor, fără să se conecteze la bază |
+
+- **Revizia `0001` – schema inițială**: rulează `database/alembic/sql/0001_schema_initiala.sql`, o copie fixă a
+  `schema.sql` **fără instrucțiunile DROP**: migrarea nu șterge niciodată date. Toate instrucțiunile sunt într-o
+  singură tranzacție: la o eroare nu rămâne nimic creat pe jumătate.
+- **Protecție pentru bazele existente**: dacă baza are deja tabele create fără Alembic (cu `schema.sql` în
+  pgAdmin), `alembic upgrade head` se oprește cu un mesaj și nu schimbă nimic. O astfel de bază, cu toate
+  scripturile din `database/migrations/` rulate, se marchează o singură dată cu `alembic stamp 0001`; de
+  atunci încolo se folosește `alembic upgrade head`.
+- **Revenirea** (`alembic downgrade base`) sub schema inițială nu este permisă: ar șterge toate datele.
+- **Datele de pornire** nu fac parte din migrări: după `alembic upgrade head` pe o bază nouă se rulează
+  `database/seed.sql`.
+- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0002` creează fișierul migrării;
+  aceeași schimbare se face și în `database/schema.sql`. `alembic revision --autogenerate` compară cu modelele
+  SQLAlchemy, dar nu vede triggerele și funcțiile, deci o migrare generată se verifică de mână.
+- Testele (`tests/test_alembic.py`) aplică migrările pe baza de test, într-o schemă separată și într-o
+  tranzacție anulată la final, și verifică faptul că rezultatul are exact aceleași coloane, tipuri enumerate,
+  constrângeri, indexuri, triggere și funcții ca `schema.sql`, că a doua rulare nu schimbă nimic, că
+  `seed.sql` se încarcă pe ea și că o bază cu tabele este refuzată fără nicio modificare.
+
 ### Plata rezervărilor (utilizatori)
 
 | Metodă | Cale | Descriere |
@@ -750,6 +789,11 @@ Doar administratori. Plățile conțin date personale: răspunsurile și exportu
 Bază de date existentă: rulează `database/migrations/2026-12-10_payments.sql` (prețurile facilităților, tabelele
 `payments` și `refunds`, tipurile noi), după `2026-12-10_notification_deliveries.sql`. Pentru date de încercare
 rulează apoi `database/demo_payments.sql` (4 rezervări pentru mâine cu plăți: plătite, rambursată, în așteptare).
+
+Prețurile actuale (lei / 60 de minute, întreg / redus): Teren 250 / 125, Bazin 60 / 30, Sală de sport 250 / 125,
+Sală fitness 250 / 125. Sunt în `seed.sql` pentru o bază nouă. Bază de date existentă: rulează
+`database/migrations/2026-12-11_facility_prices.sql` (după `2026-12-10_payments.sql`); la final afișează
+prețurile, ca să le verifici. Prețurile noi se aplică doar rezervărilor făcute de acum înainte.
 
 ### Orarul universitar al zilei (KAN-79)
 
@@ -935,7 +979,8 @@ app/
   repositories/      interogările SQL
   services/          regulile de business (sso/: furnizori SSO, PKCE, roluri)
   routers/           endpoint-urile HTTP
-database/            schema.sql, seed.sql, migrations/ (modificări pentru baze existente)
+database/            schema.sql, seed.sql, migrations/ (modificări pentru baze existente),
+                     alembic/ (migrările Alembic, KAN-15)
 tests/               teste pytest pe PostgreSQL
 ```
 

@@ -2,6 +2,8 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 sqlalchemy>=2.0,<2.2
 psycopg[binary]>=3.1
+# KAN-15: versionarea schemei bazei de date (migrări)
+alembic>=1.13
 pydantic-settings>=2.2
 PyJWT>=2.8
 tzdata
