@@ -49,6 +49,7 @@ from app.schemas.booking import BookingOut
 from app.schemas.waitlist import WaitlistEntryOut
 from app.services.audit_service import AuditService
 from app.services.booking_service import BookingService
+from app.services.notification_delivery_service import NotificationDeliveryService
 from app.services.payment_service import PaymentService, lei
 from app.services.quota_service import is_reduced, monthly_quota
 from app.services.waitlist_offers import WaitlistOffers
@@ -185,19 +186,20 @@ class AdminBookingService:
         quota_note = " Cota folosită ți-a fost restituită." if refunded else ""
         if refund is not None:
             quota_note += f" Plata de {lei(refund.amount)} a fost rambursată integral."
-        self.db.add(
-            Notification(
-                user_id=booking.user_id,
-                category=NotificationCategory.CANCELLATION,
-                title=f"Rezervarea {code} a fost anulată de administrator",
-                body=(
-                    f"{booking.facility.name}, {booking.start_time:%d.%m.%Y, %H:%M}–"
-                    f"{booking.end_time:%H:%M}. Motiv: {reason.rstrip('.')}."
-                    f"{quota_note} Poți alege alt interval din calendar."
-                ),
-                booking_id=booking.id,
-            )
+        notification = Notification(
+            user_id=booking.user_id,
+            category=NotificationCategory.CANCELLATION,
+            title=f"Rezervarea {code} a fost anulată de administrator",
+            body=(
+                f"{booking.facility.name}, {booking.start_time:%d.%m.%Y, %H:%M}–"
+                f"{booking.end_time:%H:%M}. Motiv: {reason.rstrip('.')}."
+                f"{quota_note} Poți alege alt interval din calendar."
+            ),
+            booking_id=booking.id,
         )
+        self.db.add(notification)
+        # KAN-49: anunțul pleacă și pe e-mail (după commit, din coada de livrări).
+        NotificationDeliveryService(self.db).enqueue(notification, ["email"], code)
         self.audit.booking_cancelled(booking, code, actor=admin)
         if refunded:
             self.audit.record(
@@ -214,7 +216,7 @@ class AdminBookingService:
             AuditEventType.NOTIFICATION_SENT,
             "Anulare de către administrator",
             actor_id=None,
-            description=f"{code} · notificare în aplicație",
+            description=f"{code} · notificare în aplicație și pe e-mail",
             result="Trimisă",
             reference=code,
             target_user_id=booking.user_id,

@@ -44,6 +44,7 @@ from app.schemas.booking import BookingOut, BookingUser
 from app.schemas.facility import FacilitySummary
 from app.schemas.payment import PaymentSummaryOut, money
 from app.services.audit_service import AuditService
+from app.services.booking_notices import BookingNotices
 from app.services.pricing_service import quote
 from app.services.waitlist_offers import WaitlistOffers
 
@@ -105,6 +106,10 @@ class BookingService:
             else None
         )
         self.audit.booking_confirmed(booking, self.code(booking), actor=user, note=note)
+        if payment is None:
+            # KAN-49: confirmarea pe e-mail; o rezervare cu preț o primește la plată
+            # (e-mailul cu chitanța), nu acum, cât timp nu e încă plătită.
+            BookingNotices(self.db).confirmed(booking)
         self.db.commit()
         return self._reload(booking.id)
 
@@ -260,6 +265,8 @@ class BookingService:
         booking.start_time = start
         booking.end_time = end
         if (old_start, old_end) != (start, end):
+            # KAN-49: noul interval primește reminderul lui.
+            booking.reminder_sent_at = None
             # Intervalul vechi s-a eliberat: îl primește lista de așteptare.
             WaitlistOffers(self.db).offer_freed_slot(
                 booking.facility_id, old_start, old_end
@@ -305,6 +312,10 @@ class BookingService:
             booking.cancelled_by,
             user.id,
             booking.cancel_reason or "Anulare cu cel puțin 2 ore înainte.",
+        )
+        # KAN-49: anunțul anulării, în aplicație și pe e-mail, către titular.
+        BookingNotices(self.db).cancelled(
+            booking, refund, by_admin=by_admin, unpaid=unpaid
         )
         notified = WaitlistOffers(self.db).offer_freed_slot(
             booking.facility_id, booking.start_time, booking.end_time

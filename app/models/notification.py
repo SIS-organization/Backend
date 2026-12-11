@@ -3,11 +3,12 @@
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.models.enums import NotificationCategory, pg_enum
 from app.models.mixins import TimestampMixin
+from app.models.user import User
 
 
 class Notification(TimestampMixin, Base):
@@ -28,3 +29,6 @@ class Notification(TimestampMixin, Base):
     )
     incident_id: Mapped[int | None] = mapped_column(ForeignKey("incidents.id"))
     read_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    # Destinatarul (adresa de e-mail și numele, pentru e-mailuri – KAN-49).
+    user: Mapped[User] = relationship()

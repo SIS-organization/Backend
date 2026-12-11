@@ -525,8 +525,8 @@ Doar administratori.
   altceva: blocarea, anulările și cotele restituite rămân cum au fost aplicate.
 - Lista arată întâi livrările care nu au ajuns la destinatar (`queued`, `retrying`, `failed`), apoi cele mai noi;
   `pendingRetryCount` le numără indiferent de filtre. `date` = ziua creării (ora locală).
-- Furnizorii reali (gateway SMS, server SMTP, serviciu push) nu sunt încă integrați: trimiterea este simulată
-  (`app/services/notification_senders.py`) și reușește. Pentru o demonstrație a cozii, pune în `.env`
+- SMS și push sunt simulate (`app/services/notification_senders.py`) și reușesc; e-mailul se trimite real prin
+  SMTP când `EMAIL_MODE=smtp` (vezi KAN-49 mai jos), altfel este și el simulat. Pentru o demonstrație a cozii, pune în `.env`
   `NOTIFICATION_SIMULATED_FAILURES=["email"]`: livrările pe e-mail eșuează până scoți setarea. Alte setări:
   `NOTIFICATION_MAX_ATTEMPTS` (implicit 5), `NOTIFICATION_WORKER_ENABLED` (implicit `true`; în teste `false`),
   `NOTIFICATION_WORKER_INTERVAL_SECONDS` (implicit 15).
@@ -550,6 +550,53 @@ eliberarea anticipată.”
   minute, deci restul de oră nu se poate rezerva separat). Intrare în jurnal: `booking_released_early`.
 
 Bază de date existentă: rulează `database/migrations/2026-12-10_release_early.sql` (tipul nou din jurnal).
+
+### E-mailuri la confirmare, anulare și reminder (KAN-49)
+
+Fiecare anunț este o notificare în aplicație plus o livrare pe e-mail, pusă în coada KAN-84 în aceeași tranzacție cu
+acțiunea. E-mailul pleacă după commit, din procesul din fundal (cu reîncercări), deci o rezervare nu eșuează
+niciodată din cauza serverului de e-mail. Toate apar în „Jurnal și notificări” (`/admin/notification-deliveries`).
+
+| Când | Notificarea (`category`) |
+|---|---|
+| rezervare gratuită creată, rezervare acceptată din lista de așteptare | `booking_confirmation` – „Rezervarea USV-… este confirmată” |
+| rezervare cu preț, după plată | `payment_receipt` (chitanța ține loc de confirmare; nu se trimite confirmare cât timp e neplătită) |
+| mutare acceptată din lista de așteptare | `booking_confirmation` – „Rezervarea ta a fost mutată”, cu intervalul vechi |
+| anulare de către titular (sau de un administrator din `/bookings/{id}/cancel`) | `cancellation` – cu motivul și rambursarea, dacă există |
+| anulare din `/admin/bookings/{id}/cancel` | `cancellation` existentă, acum și pe e-mail |
+| cu 2 ore înainte de început | `reminder` – „Reminder: {facilitate} la HH:MM” |
+
+- Reminderul îl pune procesul din fundal, o singură dată pe rezervare (`bookings.reminder_sent_at`; `SKIP LOCKED`,
+  deci două procese nu-l trimit de două ori). Nu primesc reminder: rezervările neplătite, anulate, eliberate anticipat,
+  deja începute și cele făcute chiar în fereastra de 2 ore (au primit confirmarea cu aceleași detalii). Mutarea
+  rezervării (`PATCH`) golește `reminder_sent_at`, ca noul interval să aibă reminderul lui.
+- E-mailul are text simplu și HTML (subiect „USV Sport · {titlu}”, salutul, textul notificării, butonul „Vezi
+  rezervările tale” spre `{FRONTEND_URL}/programari`). Tot textul din baza de date este escapat în HTML, iar
+  subiectul nu poate conține rânduri noi (fără antete străine, ex. `Bcc`).
+- Erorile serverului devin `lastError` scurte, fără adresa serverului sau cont: „Serverul de e-mail nu a putut fi
+  contactat.”, „… a refuzat autentificarea (verifică contul SMTP).”, „… a refuzat adresa destinatarului.”, „… a
+  respins mesajul (cod NNN).”; livrarea intră în coada de reîncercare.
+
+**Configurare** (în `.env`; parola SMTP stă doar acolo):
+
+| Setare | Implicit | Ce face |
+|---|---|---|
+| `EMAIL_MODE` | `simulated` | `smtp` = trimitere reală; `simulated` = nu pleacă nimic (în teste mereu `simulated`) |
+| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | serverul SMTP (valorile Mailpit) |
+| `SMTP_SECURITY` | `none` | `none` (doar server local), `starttls` (de obicei 587), `ssl` (de obicei 465); certificatul este verificat |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | gol | contul serverului; gol = fără autentificare |
+| `SMTP_TIMEOUT_SECONDS` | `10` | cât se așteaptă serverul |
+| `EMAIL_FROM` | `USV Sport <no-reply@usv-sport.local>` | expeditorul |
+| `FRONTEND_URL` | `http://localhost:5173` | adresa aplicației, pentru linkul din e-mail |
+| `REMINDER_LEAD_MINUTES` | `120` | cu cât înainte pleacă reminderul |
+
+**Testare locală cu Mailpit** (prinde toate e-mailurile, fără cont): descarcă `mailpit-windows-amd64.zip` de la
+<https://github.com/axllent/mailpit/releases>, dezarhivează și pornește `mailpit.exe` (SMTP pe portul 1025, interfața
+la <http://localhost:8025>). În `.env` pune `EMAIL_MODE=smtp`, repornește serverul, fă o rezervare: în maximum 15
+secunde e-mailul apare în Mailpit.
+
+Bază de date existentă: rulează `database/migrations/2026-12-10_booking_emails.sql` (coloana
+`bookings.reminder_sent_at` și indexul ei).
 
 ### Plata rezervărilor (utilizatori)
 
@@ -733,8 +780,8 @@ nou, iar locurile se oferă listei de așteptare, ca la o anulare obișnuită. J
 Bază de date existentă: rulează `database/migrations/2026-12-03_incident_reopen_from_start.sql` (permite
 redeschiderea chiar de la începutul blocării).
 
-Neimplementat încă: trimiterea pe SMS / e-mail / push și coada de reîncercare (`/admin/notification-deliveries`);
-canalele alese se salvează pe incident, iar `pendingNotifications` este 0. Cota lunară nu există încă: restituirea
+Livrarea pe canalele alese trece prin coada de reîncercare (`/admin/notification-deliveries`, KAN-84); e-mailul se
+trimite real cu `EMAIL_MODE=smtp` (KAN-49), SMS și push sunt simulate. Cota lunară nu există încă: restituirea
 înseamnă că rezervarea anulată nu se mai socotește.
 
 ### Jurnal de acțiuni (KAN-59)

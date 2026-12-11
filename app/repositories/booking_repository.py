@@ -374,3 +374,37 @@ class BookingRepository:
         if exclude_id is not None:
             query = query.where(Booking.id != exclude_id)
         return (self.db.scalar(query) or 0) > 0
+
+    # ---------- KAN-49: reminderele ----------
+    def lock_reminders_due(
+        self, now: datetime, lead: timedelta, limit: int
+    ) -> list[Booking]:
+        """Rezervările care încep în următoarele `lead` și n-au primit reminderul,
+        blocate (`SKIP LOCKED`: două procese nu trimit același reminder).
+
+        Sunt sărite: rezervările încă neplătite (plata poate expira), cele eliberate
+        anticipat și cele făcute deja în fereastra reminderului (utilizatorul tocmai
+        a primit confirmarea, cu aceleași detalii).
+        """
+        unpaid = exists().where(
+            Payment.booking_id == Booking.id,
+            Payment.status.in_((PaymentStatus.PENDING, PaymentStatus.FAILED)),
+        )
+        return list(
+            self.db.scalars(
+                select(Booking)
+                .options(joinedload(Booking.facility), joinedload(Booking.user))
+                .where(
+                    Booking.status == BookingStatus.CONFIRMED,
+                    Booking.reminder_sent_at.is_(None),
+                    Booking.early_released_at.is_(None),
+                    Booking.start_time > now,
+                    Booking.start_time <= now + lead,
+                    Booking.created_at <= Booking.start_time - lead,
+                    ~unpaid,
+                )
+                .order_by(Booking.start_time, Booking.id)
+                .limit(limit)
+                .with_for_update(of=Booking, skip_locked=True)
+            ).unique()
+        )

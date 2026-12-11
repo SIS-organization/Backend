@@ -50,6 +50,9 @@ os.environ["DATABASE_URL"] = TEST_URL
 os.environ.setdefault("JWT_SECRET", "cheie-jwt-doar-pentru-teste-" + "x" * 20)
 # Fără procesul din fundal: testele trimit livrările explicit (KAN-84).
 os.environ["NOTIFICATION_WORKER_ENABLED"] = "false"
+# E-mailurile rămân simulate în teste, chiar dacă .env pornește SMTP-ul (KAN-49):
+# testele nu trimit nimic real; cele pentru SMTP folosesc un server fals.
+os.environ["EMAIL_MODE"] = "simulated"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -145,6 +148,7 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr("app.services.payment_service.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.services.payment_flow_service.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.routers.user_router.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.booking_notices.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

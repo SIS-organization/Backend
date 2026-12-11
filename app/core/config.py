@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -53,15 +53,37 @@ class Settings(BaseSettings):
     payment_timeout_minutes: int = Field(default=15, ge=1, le=120)
     payment_max_attempts: int = Field(default=5, ge=1, le=20)
 
-    # Livrarea alertelor pe SMS / e-mail / push (KAN-84). Furnizorii reali nu sunt
-    # încă integrați: livrarea este simulată și reușește, cu excepția canalelor
-    # din `notification_simulated_failures` (ex. ["email"]), pentru demonstrații.
+    # Livrarea alertelor pe SMS / e-mail / push (KAN-84). SMS și push sunt simulate
+    # (și e-mailul, cât timp `email_mode` = `simulated`): livrarea reușește, cu
+    # excepția canalelor din `notification_simulated_failures` (ex. ["email"]),
+    # pentru demonstrații.
     notification_simulated_failures: list[Literal["sms", "email", "push"]] = []
     # Câte încercări automate are o livrare până devine `failed`.
     notification_max_attempts: int = Field(default=5, ge=1, le=20)
     # Procesul din fundal care trimite livrările scadente (dezactivat în teste).
     notification_worker_enabled: bool = True
     notification_worker_interval_seconds: int = Field(default=15, ge=1, le=3600)
+
+    # E-mailurile către utilizatori (KAN-49): confirmare, anulare, reminder.
+    # `simulated` = nu pleacă nimic (implicit; teste și cine nu are server SMTP);
+    # `smtp` = trimitere reală prin serverul de mai jos (ex. Mailpit pe localhost).
+    email_mode: Literal["simulated", "smtp"] = "simulated"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    # `none` = conexiune necriptată (doar pentru un server local, ca Mailpit);
+    # `starttls` (de obicei portul 587) și `ssl` (de obicei 465) pentru servere reale.
+    smtp_security: Literal["none", "starttls", "ssl"] = "none"
+    # Contul serverului SMTP; gol = fără autentificare (Mailpit). Parola stă DOAR
+    # în .env și nu apare în loguri sau în mesajele de eroare.
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_timeout_seconds: int = Field(default=10, ge=1, le=120)
+    # Expeditorul afișat în e-mailuri.
+    email_from: str = "USV Sport <no-reply@usv-sport.local>"
+    # Adresa aplicației (frontend), pentru linkul din e-mailuri.
+    frontend_url: str = "http://localhost:5173"
+    # Cu cât timp înainte de începutul rezervării pleacă reminderul.
+    reminder_lead_minutes: int = Field(default=120, ge=5, le=7 * 24 * 60)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

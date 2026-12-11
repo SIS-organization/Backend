@@ -323,9 +323,13 @@ def test_resolve_conflicts_cancels_and_informs(client, db):
     assert cancelled.status == BookingStatus.CANCELLED
     assert cancelled.cancelled_by == CancellationSource.UNIVERSITY_ACTIVITY
     assert cancelled.cancel_reason == "Interval rezervat pentru „Curs de baschet”."
-    notification = db.scalars(select(Notification)).one()
+    # (confirmarea rezervării, KAN-49, este o altă notificare)
+    notification = db.scalars(
+        select(Notification).where(
+            Notification.category == NotificationCategory.UNIVERSITY_ACTIVITY
+        )
+    ).one()
     assert notification.user_id == ANDREI
-    assert notification.category == NotificationCategory.UNIVERSITY_ACTIVITY
     assert notification.booking_id == booking["id"]
     assert "Curs de baschet" in notification.body
 

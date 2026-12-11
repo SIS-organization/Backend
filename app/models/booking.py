@@ -41,6 +41,9 @@ class Booking(TimestampMixin, Base):
         pg_enum(PriceTier, "price_tier")
     )
     price: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    # Momentul în care a plecat reminderul (KAN-49); None = încă netrimis. Se
+    # golește la mutarea rezervării, ca noul interval să aibă reminderul lui.
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     user: Mapped[User] = relationship()
     facility: Mapped[Facility] = relationship()

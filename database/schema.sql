@@ -137,12 +137,17 @@ CREATE TABLE bookings (
     -- `reduced` = una dintre cele 4 rezervări ale lunii la preț redus.
     price_tier        price_tier,
     price             numeric(8, 2),
+    -- Momentul trimiterii reminderului (KAN-49); NULL = încă netrimis.
+    reminder_sent_at  timestamp,
     created_at       timestamp      NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
     updated_at        timestamp      NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
     CONSTRAINT ck_bookings_interval CHECK (end_time > start_time)
 );
 CREATE INDEX ix_bookings_facility_start ON bookings (facility_id, start_time);
 CREATE INDEX ix_bookings_user_start     ON bookings (user_id, start_time);
+-- Rezervările active care încă așteaptă reminderul (căutate de procesul din fundal).
+CREATE INDEX ix_bookings_reminder_due  ON bookings (start_time)
+    WHERE status = 'confirmed' AND reminder_sent_at IS NULL;
 
 -- ---------- university_activities ----------
 -- Cursurile și evenimentele USV (KAN-13, folosite de KAN-55). Activitatea este „definiția”;

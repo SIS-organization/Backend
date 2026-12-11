@@ -23,6 +23,7 @@ from app.models import (
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.waitlist_repository import OPEN_STATUSES, WaitlistRepository
 from app.schemas.waitlist import WaitlistEntryOut, WaitlistFacility, WaitlistUser
+from app.services.booking_notices import BookingNotices
 from app.services.booking_service import BookingService
 from app.services.waitlist_offers import WaitlistOffers
 
@@ -198,9 +199,10 @@ class WaitlistService:
             end_time=entry.end_time,
             replaced_booking_id=old.id if old else None,
         )
+        new_payment = None
         if old is None:
             # Rezervare nouă: tarif și preț ca la POST /bookings (plată `pending`).
-            self.booking_rules.price_new_booking(user, booking, facility)
+            new_payment = self.booking_rules.price_new_booking(user, booking, facility)
         else:
             # Mutarea păstrează tariful, prețul și plata rezervării vechi (aceeași
             # sumă; plata se mută pe noua rezervare).
@@ -218,6 +220,11 @@ class WaitlistService:
             actor=user,
             note="din lista de așteptare" + (" (mutare)" if old else ""),
         )
+
+        # KAN-49: confirmarea pe e-mail (o rezervare nouă cu preț o primește la
+        # plată, cu chitanța; mutarea păstrează plata, deci e confirmată acum).
+        if old is not None or new_payment is None:
+            BookingNotices(self.db).confirmed(booking, replaced=old)
 
         if old is not None:
             # Mutarea ÎNLOCUIEȘTE rezervarea veche: nu se adaugă una în plus,
