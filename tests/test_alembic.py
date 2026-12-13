@@ -211,3 +211,10 @@ def test_initial_snapshot_never_drops_anything():
         if not line.lstrip().startswith("--")
     ]
     assert not any("DROP " in line.upper() for line in lines)
+
+
+def test_alembic_ini_has_only_ascii_characters():
+    """Pe Windows, Alembic citește alembic.ini cu codarea sistemului (cp1252):
+    o diacritică (ș, ț, „”) dă UnicodeDecodeError la orice comandă."""
+    content = (ROOT / "alembic.ini").read_bytes()
+    assert content.isascii()
