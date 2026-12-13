@@ -21,10 +21,12 @@ from app.models.enums import (
     PriceTier,
     RecurrenceFrequency,
     RefundStatus,
+    ReportStatus,
     UserRole,
     WaitlistStatus,
 )
 from app.models.facility import Facility
+from app.models.facility_feedback import FacilityRating, FacilityReport
 from app.models.incident import Incident
 from app.models.notification import Notification
 from app.models.notification_delivery import NotificationDelivery
@@ -48,6 +50,8 @@ __all__ = [
     "CancellationSource",
     "DeliveryStatus",
     "Facility",
+    "FacilityRating",
+    "FacilityReport",
     "FacilityType",
     "Incident",
     "IncidentStatus",
@@ -62,6 +66,7 @@ __all__ = [
     "RecurrenceFrequency",
     "Refund",
     "RefundStatus",
+    "ReportStatus",
     "UniversityActivity",
     "User",
     "UserRole",

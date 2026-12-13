@@ -193,6 +193,14 @@ class RefundStatus(str, enum.Enum):
     FAILED = "failed"
 
 
+class ReportStatus(str, enum.Enum):
+    """Starea unei sesizări (KAN-107)."""
+
+    NEW = "new"  # trimisă, nevăzută încă
+    IN_PROGRESS = "in_progress"  # administratorul se ocupă de ea
+    RESOLVED = "resolved"
+
+
 def pg_enum(enum_class: type[enum.Enum], name: str) -> SAEnum:
     """Leagă o clasă Enum de tipul enumerat existent în PostgreSQL.
 

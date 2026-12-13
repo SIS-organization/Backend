@@ -31,13 +31,14 @@ Aplicația de bază cu **operații CRUD pentru entitatea `Booking`**.
    Comanda creează toate tabelele (migrările Alembic, vezi „Migrări Alembic (KAN-15, KAN-88)”). Apoi, în pgAdmin ->
    *Query Tool*, rulează `database/seed.sql` (utilizatorii și facilitățile de pornire).
    Varianta veche încă merge: `database/schema.sql` și apoi `database/seed.sql`, în *Query Tool*; după ea
-   rulează o dată `alembic stamp 0001`, ca Alembic să știe că baza este la zi.
+   rulează o dată `alembic stamp head`, ca Alembic să știe că baza este la zi.
    Dacă ai deja baza creată și vrei să păstrezi datele, rulează doar scripturile din
    `database/migrations/`, în ordinea datei din nume (de exemplu `2026-11-19_booking_cancellation.sql`,
    care adaugă motivul și autorul anulării, `2026-12-03_admin_tables.sql`, cu tabelele pentru administrare,
    `2026-12-04_user_access.sql`, cu starea accesului utilizatorilor, `2026-12-04_facility_admin.sql`, cu
    sporturile, dotările și programul fiecărei facilități, sau `2026-12-04_reports_preferences.sql`, cu
-   preferințele administratorilor), apoi marcheaz-o pentru Alembic cu `alembic stamp 0001`.
+   preferințele administratorilor), apoi marcheaz-o pentru Alembic cu `alembic stamp 0001` și rulează
+   `alembic upgrade head` (migrările Alembic de după 0001).
 4. **Pornire server**
    ```
    uvicorn app.main:app --reload
@@ -729,6 +730,22 @@ Bază de date existentă: rulează `database/migrations/2026-12-11_booking_capac
 - Fișiere: `app/core/logs.py`, `app/core/request_context.py`, `app/core/request_middleware.py`,
   `app/core/monitoring.py`; teste: `tests/test_logging.py` (Sentry primește acolo un transport de test, fără rețea).
 
+### Tabelele pentru evaluări și sesizări (KAN-107)
+
+Migrarea Alembic `0002` (și `schema.sql`). Endpoint-urile vin în KAN-108 (evaluări) și KAN-109 (sesizări).
+Bază de date existentă: `alembic upgrade head`.
+
+- **`facility_ratings`** – evaluarea unei rezervări: `score` (1–5) și `comment` (opțional, cel mult 500 de
+  caractere). **Cel mult o evaluare per rezervare** (`uq_ratings_booking`). Utilizatorul și facilitatea se iau din
+  rezervare, deci nu pot ajunge să nu se potrivească. Ștergerea rezervării șterge și evaluarea.
+- **`facility_reports`** – sesizările („plasă ruptă”): utilizatorul, facilitatea, rezervarea (opțional),
+  `description` (10–1000 de caractere), `status` (`new` → `in_progress` → `resolved`, tipul `report_status`),
+  fotografia opțională (`photo` + `photo_content_type`: JPEG, PNG sau WebP, cel mult 2 MB), răspunsul
+  administratorului (`admin_note`), cine și când a rezolvat-o. `resolved_at` există doar la `resolved`.
+  Indexuri pentru lista administratorului (după stare și dată) și „sesizările mele”.
+- Constrângerile sunt în baza de date, deci nicio scriere (nici din pgAdmin) nu le poate ocoli. Fotografia nu se
+  încarcă odată cu listele (se citește doar la cerere). Teste: `tests/test_feedback_tables.py`.
+
 ### Docker Compose (KAN-89)
 
 Tot proiectul pornește cu o singură comandă, fără Python, Node sau PostgreSQL instalate (doar
@@ -770,9 +787,9 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
 | Comandă | Ce face |
 |---|---|
 | `alembic upgrade head` | aplică migrările care lipsesc (pe o bază goală creează toată schema) |
-| `alembic current` | arată revizia la care este baza (`0001 (head)` = la zi) |
+| `alembic current` | arată revizia la care este baza (`… (head)` = la zi) |
 | `alembic history` | lista migrărilor |
-| `alembic stamp 0001` | marchează o bază creată înainte fără Alembic ca fiind la revizia 0001, fără să schimbe nimic |
+| `alembic stamp 0001` | marchează o bază creată înainte fără Alembic ca fiind la revizia 0001, fără să schimbe nimic (apoi `alembic upgrade head`) |
 | `alembic upgrade head --sql` | afișează SQL-ul migrărilor, fără să se conecteze la bază |
 
 - **Revizia `0001` – schema inițială**: rulează `database/alembic/sql/0001_schema_initiala.sql`, o copie fixă a
@@ -785,7 +802,8 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
 - **Revenirea** (`alembic downgrade base`) sub schema inițială nu este permisă: ar șterge toate datele.
 - **Datele de pornire** nu fac parte din migrări: după `alembic upgrade head` pe o bază nouă se rulează
   `database/seed.sql`.
-- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0002` creează fișierul migrării;
+- **Reviziile**: `0001` – schema inițială; `0002` – tabelele pentru evaluări și sesizări (KAN-107).
+- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0003` creează fișierul migrării;
   aceeași schimbare se face și în `database/schema.sql`. `alembic revision --autogenerate` compară cu modelele
   SQLAlchemy, dar nu vede triggerele și funcțiile, deci o migrare generată se verifică de mână.
 - **Scripturile vechi din `database/migrations/`** (2026-11-19 … 2026-12-11) sunt incluse toate în revizia

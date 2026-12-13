@@ -47,7 +47,8 @@ def upgrade() -> None:
             + "), create fără Alembic. "
             "Migrarea inițială nu se aplică peste ele, ca să nu se piardă date. "
             "Dacă baza are toate migrările din database/migrations rulate, "
-            "marcheaz-o ca fiind la zi cu: alembic stamp 0001"
+            "marcheaz-o cu: alembic stamp 0001, apoi rulează alembic upgrade head. "
+            "Dacă a fost creată cu schema.sql actual: alembic stamp head"
         )
     # Scriptul are mai multe instrucțiuni (și blocuri $$ ... $$), deci se trimite
     # direct prin psycopg, în tranzacția migrării: dacă o instrucțiune eșuează,
