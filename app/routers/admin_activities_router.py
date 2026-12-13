@@ -8,7 +8,7 @@ import math
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Body, Query, Response, status
 
 from app.core.exceptions import AppError
 from app.models import ActivityType
@@ -20,6 +20,8 @@ from app.schemas.activity import (
     ActivityPage,
     ActivityPreviewOut,
 )
+from app.schemas.activity_import import ImportPreviewOut, ImportResultOut
+from app.services.activity_import_service import ActivityImportService
 from app.services.activity_service import ActivityService
 
 router = APIRouter(prefix="/activities", tags=["Admin – Activități"])
@@ -94,6 +96,64 @@ def create_activity(
     activity = service.create(admin, body)
     response.headers["Location"] = f"/v1/admin/activities/{activity.id}"
     return service.present(activity)
+
+
+# ---------- KAN-106: importul orarului din CSV ----------
+# Corpul cererii este conținutul fișierului CSV (`Content-Type: text/csv`).
+CsvFile = Annotated[
+    bytes,
+    Body(
+        media_type="text/csv",
+        description=(
+            "Conținutul fișierului CSV. Antet: nume;tip;facilitate;organizator;data;"
+            "ora_inceput;ora_sfarsit;repetare;pana_la;mesaj_calendar (ultimele trei "
+            "opționale). Separator `;` sau `,`; UTF-8 sau Windows-1250; cel mult "
+            "512 KB și 500 de rânduri."
+        ),
+    ),
+]
+
+
+@router.post(
+    "/import/preview",
+    response_model=ImportPreviewOut,
+    summary="Verifică un orar CSV înainte de import",
+    description=(
+        "Fiecare rând este verificat cu aceleași reguli ca la adăugarea manuală, "
+        "plus suprapunerile dintre rândurile fișierului. Nu modifică nimic. Rândurile "
+        "au `status`: `ok`, `conflict` (rezervări suprapuse, anulate la import cu "
+        "`resolveConflicts=true`) sau `error` (cu motivele în `errors`). Fișier prea "
+        "mare → 413 `FILE_TOO_LARGE`; antet greșit → 422 `INVALID_CSV_HEADER`; gol → "
+        "422 `EMPTY_FILE`; peste 500 de rânduri → 422 `TOO_MANY_ROWS`."
+    ),
+)
+def preview_import(db: DbSession, data: CsvFile = b"") -> ImportPreviewOut:
+    """Previzualizarea importului (nu modifică nimic)."""
+    return ActivityImportService(db).preview(data)
+
+
+@router.post(
+    "/import",
+    response_model=ImportResultOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Importă orarul din CSV",
+    description=(
+        "Creează toate activitățile din fișier, într-o singură tranzacție (totul sau "
+        "nimic). Rânduri cu erori → 422 `IMPORT_HAS_ERRORS`; rezervări suprapuse fără "
+        "`resolveConflicts=true` → 409 `ACTIVITY_CONFLICTS_WITH_BOOKINGS`; cu "
+        "`resolveConflicts=true` rezervările sunt anulate, titularii anunțați și "
+        "plățile rambursate, ca la adăugarea manuală."
+    ),
+)
+def import_activities(
+    admin: CurrentUser,
+    db: DbSession,
+    # Fără corp → 422 EMPTY_FILE (în formatul aplicației, nu 400 generic).
+    data: CsvFile = b"",
+    resolve_conflicts: Annotated[bool, Query(alias="resolveConflicts")] = False,
+) -> ImportResultOut:
+    """Importul orarului."""
+    return ActivityImportService(db).import_file(admin, data, resolve_conflicts)
 
 
 @router.get(

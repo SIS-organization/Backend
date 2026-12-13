@@ -190,8 +190,27 @@ class ActivityService:
             message=message,
         )
 
+    def check(self, body: ActivityCreate) -> tuple[Facility, Plan, Conflicts]:
+        """Validează o activitate nouă și găsește suprapunerile, fără să modifice
+        nimic (folosit de importul din CSV, KAN-106). Erorile de validare sunt
+        aceleași ca la creare (`AppError`)."""
+        facility = self._facility(body.facility_id, lock=False)
+        plan = self._plan(body, facility)
+        conflicts = self._conflicts(facility.id, self._intervals(plan, plan.dates))
+        return facility, plan, conflicts
+
     # ---------- creare ----------
     def create(self, admin: User, body: ActivityCreate) -> UniversityActivity:
+        activity = self.create_without_commit(admin, body)
+        self.db.commit()
+        return activity
+
+    def create_without_commit(
+        self, admin: User, body: ActivityCreate, note: str = ""
+    ) -> UniversityActivity:
+        """Toată crearea (reguli, apariții, rezervări anulate, jurnal), fără commit:
+        importul din CSV (KAN-106) creează mai multe activități într-o singură
+        tranzacție. `note` se adaugă la descrierea din jurnal."""
         facility = self._facility(body.facility_id, lock=True)
         plan = self._plan(body, facility)
         conflicts = self._conflicts(facility.id, self._intervals(plan, plan.dates))
@@ -220,13 +239,12 @@ class ActivityService:
             AuditEventType.ACTIVITY_CREATED,
             "Activitate adăugată",
             actor_id=admin.id,
-            description=describe_activity(activity, facility.name),
+            description=describe_activity(activity, facility.name) + note,
             result=self._result("Publicată", cancelled),
             reference=activity.code,
             facility_id=facility.id,
             activity_id=activity.id,
         )
-        self.db.commit()
         return activity
 
     # ---------- editare ----------

@@ -363,6 +363,29 @@ Reguli:
 Neimplementat încă: restituirea cotei (cota lunară nu există încă), informarea organizatorului (este un text, nu un cont)
 și oferirea intervalelor eliberate listei de așteptare (pe un interval blocat nu se poate intra pe listă).
 
+### Importul orarului universitar din CSV (KAN-106)
+
+Doar administratori. Orarul semestrului se încarcă dintr-un fișier CSV, în doi pași: verificare, apoi import.
+Corpul cererii este **conținutul fișierului**, cu `Content-Type: text/csv` (în Swagger: se lipește textul).
+
+- `POST /admin/activities/import/preview` – verifică fiecare rând, **fără nicio modificare**. Fiecare rând are
+  `status`: `ok`, `conflict` (rezervări suprapuse: `affectedBookings`) sau `error` (motivele în română, în `errors`).
+  Totaluri: `okRows`, `conflictRows`, `errorRows`, `canImport`, `affectedBookings`, `paymentsToRefund`, `refundTotal`.
+- `POST /admin/activities/import?resolveConflicts=` – creează toate activitățile **într-o singură tranzacție**
+  (totul sau nimic): rânduri cu erori → 422 `IMPORT_HAS_ERRORS` (cu rândurile și motivele); rezervări suprapuse
+  fără `resolveConflicts=true` → 409 `ACTIVITY_CONFLICTS_WITH_BOOKINGS`; cu `true` rezervările sunt anulate,
+  titularii anunțați și plățile rambursate, ca la adăugarea manuală. Răspuns 201: `created`, `cancelledBookings`,
+  `activities`. În jurnal, fiecare activitate apare cu „· import CSV”.
+- **Formatul**: antetul `nume;tip;facilitate;organizator;data;ora_inceput;ora_sfarsit;repetare;pana_la;mesaj_calendar`
+  (ultimele trei opționale; numele coloanelor pot avea diacritice și spații). Separator `;` sau `,`; UTF-8 sau
+  Windows-1250 (exportul CSV din Excel). `tip`: `curs` / `eveniment`; `facilitate`: id-ul sau numele (fără să
+  conteze diacriticele și literele mari); `data` / `pana_la`: `AAAA-LL-ZZ` sau `ZZ.LL.AAAA`; orele `HH:MM`;
+  `repetare`: gol / `o data` sau `saptamanal` (cu `pana_la`). Exemplu: `database/exemple/orar_exemplu.csv`.
+- **Reguli**: aceleași ca la adăugarea manuală (ore fixe în programul facilității, în viitor, repetare de cel mult
+  26 de săptămâni, fără suprapuneri cu alte activități sau cu mentenanța), plus: două rânduri din fișier nu se pot
+  suprapune la aceeași facilitate. Limite: 512 KB (413 `FILE_TOO_LARGE`), 500 de rânduri (422 `TOO_MANY_ROWS`);
+  antet greșit → 422 `INVALID_CSV_HEADER` (cu `missingColumns`); fișier gol → 422 `EMPTY_FILE`.
+
 ### Rezervările campusului și lista de așteptare (KAN-80)
 
 Doar administratori.
