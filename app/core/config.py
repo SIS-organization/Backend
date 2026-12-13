@@ -85,6 +85,16 @@ class Settings(BaseSettings):
     # Cu cât timp înainte de începutul rezervării pleacă reminderul.
     reminder_lead_minutes: int = Field(default=120, ge=5, le=7 * 24 * 60)
 
+    # Loguri și monitorizare (KAN-92). `json` = un obiect JSON pe rând (pentru
+    # producție / Docker); `text` = rânduri lizibile (comod în PyCharm).
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_format: Literal["json", "text"] = "json"
+    # Adresa proiectului Sentry (sentry.io); goală = fără monitorizare externă.
+    # Stă DOAR în .env.
+    sentry_dsn: SecretStr | None = None
+    # Mediul afișat în Sentry (development / staging / production).
+    sentry_environment: str = "development"
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

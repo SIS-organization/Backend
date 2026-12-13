@@ -684,6 +684,28 @@ pentru orice scriere: cereri simultane, scripturi sau modificări din pgAdmin.
 Bază de date existentă: rulează `database/migrations/2026-12-11_booking_capacity.sql`. Fișierul conține la final
 și o interogare (comentată) care arată rezervările existente care depășesc deja capacitatea.
 
+### Loguri și monitorizarea erorilor (KAN-92)
+
+- **Loguri JSON**: fiecare rând este un obiect JSON (`timestamp` în UTC, `level`, `logger`, `message`), ușor de
+  căutat și de filtrat. Pentru rânduri lizibile în PyCharm pune `LOG_FORMAT=text` în `.env`. Nivelul: `LOG_LEVEL`.
+- **Identificatorul cererii**: fiecare răspuns are antetul `X-Request-ID` (păstrat dacă vine de la client / proxy
+  cu formă validă, altfel generat). Toate rândurile de log scrise în timpul cererii au `requestId`, `userId` și
+  `userRole`. La final se scrie rândul `request`: metodă, cale (**fără** query string), status, `durationMs`.
+  Logul de acces al uvicorn este oprit (avea query string-ul).
+- **Erori neprevăzute (bug-uri)**: răspunsul este `500` RFC 7807 cu `code: INTERNAL_ERROR` și
+  `extensions.requestId`, fără detalii interne. În log apare eroarea cu stack trace-ul, cererea și utilizatorul.
+  Frontend-ul poate citi `X-Request-ID` (este în `Access-Control-Expose-Headers`), ca utilizatorul să-l dea echipei.
+- **Monitorizare (Sentry)**: pornită doar dacă `SENTRY_DSN` este în `.env` (cont gratuit pe sentry.io, proiect
+  Python, se copiază DSN-ul). O eroare 500 apare acolo cu tipul și mesajul erorii, stack trace-ul, metoda și calea,
+  `request_id` și utilizatorul afectat **doar prin id și rol**. Erorile normale (400, 401, 403, 404, 409, 422) nu
+  se trimit.
+- **Fără date sensibile**: logurile și Sentry nu primesc antete (deci nici token-ul), cookie-uri, corpul cererilor,
+  query string-uri, adrese IP, e-mailuri sau nume. Textele de eroare trec printr-un filtru (`app/core/logs.py`,
+  `scrub`) care ascunde e-mailurile, token-urile JWT / Bearer, parolele și valorile SQL din mesajele SQLAlchemy și
+  PostgreSQL. Evenimentul Sentry este reconstruit dintr-o listă de câmpuri permise, fără variabilele locale.
+- Fișiere: `app/core/logs.py`, `app/core/request_context.py`, `app/core/request_middleware.py`,
+  `app/core/monitoring.py`; teste: `tests/test_logging.py` (Sentry primește acolo un transport de test, fără rețea).
+
 ### Docker Compose (KAN-89)
 
 Tot proiectul pornește cu o singură comandă, fără Python, Node sau PostgreSQL instalate (doar

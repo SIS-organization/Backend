@@ -4,6 +4,8 @@ sqlalchemy>=2.0,<2.2
 psycopg[binary]>=3.1
 # KAN-15: versionarea schemei bazei de date (migrări)
 alembic>=1.13
+# KAN-92: monitorizarea erorilor (activă doar cu SENTRY_DSN în .env)
+sentry-sdk>=3.0,<4
 pydantic-settings>=2.2
 PyJWT>=2.8
 tzdata

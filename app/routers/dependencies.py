@@ -15,6 +15,7 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core import request_context
 from app.core.database import get_db
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import decode_access_token
@@ -72,6 +73,8 @@ def get_current_user(
     user = db.get(User, int(subject))
     if user is None:
         raise UnauthorizedError("Contul din token nu mai există.")
+    # Utilizatorul apare în logurile și în monitorizarea cererii (doar id și rol).
+    request_context.set_user(user.id, user.role.value)
     if user.access_status == AccessStatus.SUSPENDED:
         raise ForbiddenError(
             "Accesul contului tău a fost suspendat. Contactează administratorul "

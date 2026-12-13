@@ -15,6 +15,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import get_settings
 from app.core.exceptions import AppError
+from app.core.logs import configure_logging
+from app.core.monitoring import init_monitoring
+from app.core.request_middleware import RequestContextMiddleware
 from app.routers import (
     admin_router,
     auth_router,
@@ -89,6 +92,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # KAN-92: loguri JSON și (dacă SENTRY_DSN e setat) monitorizarea erorilor.
+    configure_logging(settings.log_level, settings.log_format)
+    init_monitoring(
+        settings.sentry_dsn.get_secret_value() if settings.sentry_dsn else None,
+        settings.sentry_environment,
+        settings.app_version,
+    )
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
@@ -96,11 +106,17 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # Id de cerere, logul fiecărei cereri și erorile 500 (KAN-92). Adăugat ÎNAINTE
+    # de CORS, deci rulează în interiorul lui: și răspunsul 500 are antetele CORS,
+    # ca frontend-ul să poată citi `requestId`.
+    app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
+        # Frontend-ul poate citi id-ul cererii (de afișat la o eroare).
+        expose_headers=["X-Request-ID"],
     )
 
     @app.exception_handler(AppError)

@@ -344,8 +344,8 @@ def test_create_appears_in_the_audit_api(client):
 def test_create_rolls_back_when_the_log_fails(client, db, monkeypatch):
     before = facility_count(db)
     fail_audit(monkeypatch)
-    with pytest.raises(RuntimeError):
-        create(client)
+    # Eroarea neprevăzută devine 500 INTERNAL_ERROR (KAN-92).
+    assert create(client).status_code == 500
     db.rollback()
     assert facility_count(db) == before
 
@@ -584,8 +584,8 @@ def test_more_capacity_is_offered_to_the_waitlist(client, db):
 
 def test_update_rolls_back_when_the_log_fails(client, db, monkeypatch):
     fail_audit(monkeypatch)
-    with pytest.raises(RuntimeError):
-        update(client, TEREN, body(name="Teren nou"))
+    # Eroarea neprevăzută devine 500 INTERNAL_ERROR (KAN-92).
+    assert update(client, TEREN, body(name="Teren nou")).status_code == 500
     db.rollback()
     db.expire_all()
     assert db.get(Facility, TEREN).name == "Teren"
@@ -716,8 +716,8 @@ def test_deactivated_facility_can_still_be_edited(client, db):
 
 def test_deactivate_rolls_back_when_the_log_fails(client, db, monkeypatch):
     fail_audit(monkeypatch)
-    with pytest.raises(RuntimeError):
-        deactivate(client, TEREN)
+    # Eroarea neprevăzută devine 500 INTERNAL_ERROR (KAN-92).
+    assert deactivate(client, TEREN).status_code == 500
     db.rollback()
     db.expire_all()
     assert db.get(Facility, TEREN).is_active is True

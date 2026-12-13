@@ -539,8 +539,8 @@ def test_failure_rolls_everything_back(client, db, monkeypatch):
         return original(self, event_type, *args, **kwargs)
 
     monkeypatch.setattr(audit_service.AuditService, "record", failing)
-    with pytest.raises(RuntimeError):
-        post(client)
+    # Eroarea neprevăzută devine 500 INTERNAL_ERROR (KAN-92).
+    assert post(client).status_code == 500
     db.rollback()
     db.expire_all()
     assert db.get(Booking, booking.id).status == BookingStatus.CONFIRMED

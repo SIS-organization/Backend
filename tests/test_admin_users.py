@@ -436,8 +436,8 @@ def test_failure_rolls_back(client, db, monkeypatch):
         raise RuntimeError("jurnal indisponibil")
 
     monkeypatch.setattr(audit_service.AuditService, "record", failing)
-    with pytest.raises(RuntimeError):
-        patch(client, ANDREI)
+    # Eroarea neprevăzută devine 500 INTERNAL_ERROR (KAN-92).
+    assert patch(client, ANDREI).status_code == 500
     db.rollback()
     db.expire_all()
     assert db.get(User, ANDREI).access_status == AccessStatus.ACTIVE

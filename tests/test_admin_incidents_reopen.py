@@ -261,8 +261,8 @@ def test_failure_rolls_everything_back(client, db, monkeypatch):
         return original(self, event_type, *args, **kwargs)
 
     monkeypatch.setattr(audit_service.AuditService, "record", failing)
-    with pytest.raises(RuntimeError):
-        reopen(client, incident["id"])
+    # Eroarea neprevăzută devine 500 INTERNAL_ERROR (KAN-92).
+    assert reopen(client, incident["id"]).status_code == 500
     db.rollback()
     db.expire_all()
     stored = db.get(Incident, incident["id"])

@@ -54,6 +54,10 @@ services:
       SMTP_PORT: "1025"
       SMTP_SECURITY: none
       FRONTEND_URL: http://localhost:5173
+      # KAN-92: loguri JSON; Sentry doar dacă SENTRY_DSN e pus în .env.
+      LOG_FORMAT: json
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: docker
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped
