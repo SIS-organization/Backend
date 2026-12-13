@@ -9,8 +9,10 @@ from app.core.exceptions import AppError
 from app.routers.dependencies import CurrentUser, DbSession
 from app.schemas.availability import AvailabilityOut
 from app.schemas.facility import FacilityPage, TimeSlot
+from app.schemas.rating import FacilityReviewPage
 from app.services.facility_catalog import AmenityCode, SportCode
 from app.services.facility_service import FacilityService
+from app.services.rating_service import RatingService
 
 router = APIRouter(prefix="/facilities", tags=["Facilities"])
 
@@ -94,3 +96,25 @@ def get_next_free_slots(
     limit: Annotated[int, Query(ge=1, le=20)] = 5,
 ) -> list[TimeSlot]:
     return FacilityService(db).next_free_slots(user, facility_id, limit)
+
+
+@router.get(
+    "/{facility_id}/ratings",
+    response_model=FacilityReviewPage,
+    tags=["Facilities", "Ratings"],
+    summary="Evaluările facilității",
+    description=(
+        "KAN-108: media (`summary.average`, o zecimală) și numărul evaluărilor, plus "
+        "evaluările cu nota și comentariul, cele mai noi primele. Fără numele "
+        "autorilor."
+    ),
+)
+def list_facility_ratings(
+    facility_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    user: CurrentUser,
+    db: DbSession,
+    page: Annotated[int, Query(ge=1, le=10_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100, alias="pageSize")] = 20,
+) -> FacilityReviewPage:
+    """Evaluările unei facilități (pentru orice utilizator autentificat)."""
+    return RatingService(db).facility_reviews(facility_id, page, page_size)

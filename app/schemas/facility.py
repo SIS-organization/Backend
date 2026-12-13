@@ -10,6 +10,7 @@ from pydantic import field_serializer
 from app.core.time import to_api
 from app.models.enums import FacilityType
 from app.schemas.common import CamelModel, PageMeta
+from app.schemas.rating import FacilityRatingSummary
 
 
 class Sport(CamelModel):
@@ -77,6 +78,8 @@ class FacilityOut(FacilitySummary):
     next_free_slot: TimeSlot | None = None
     pricing: FacilityPricing
     # Specifice bazei noastre de date (nu apar în Swagger):
+    # media evaluărilor utilizatorilor (KAN-108).
+    rating: FacilityRatingSummary = FacilityRatingSummary()
     type: FacilityType
     capacity: int  # rezervări simultane (ex. 4 culoare la bazin)
 

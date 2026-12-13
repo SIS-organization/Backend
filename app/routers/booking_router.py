@@ -22,10 +22,12 @@ from app.schemas.booking import (
     ReleaseEarlyRequest,
 )
 from app.schemas.payment import PriceQuoteOut
+from app.schemas.rating import RatingIn, RatingOut
 from app.services.booking_service import BookingService
 from app.services.payment_flow_service import PaymentFlowService
 from app.services.payment_service import PaymentService
 from app.services.quota_service import is_reduced
+from app.services.rating_service import RatingService
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
 
@@ -168,3 +170,56 @@ def release_booking_early(
     service = BookingService(db)
     booking, _ = service.release_early(user, booking_id, body.release_from)
     return service.present(booking)
+
+
+# ---------- Evaluarea facilității după rezervare (KAN-108) ----------
+@router.get(
+    "/{booking_id}/rating",
+    response_model=RatingOut,
+    tags=["Bookings", "Ratings"],
+    summary="Evaluarea mea pentru această rezervare",
+    description="Fără evaluare → 404 `RATING_NOT_FOUND`; rezervarea altcuiva → 403.",
+)
+def get_rating(booking_id: int, user: CurrentUser, db: DbSession) -> RatingOut:
+    """Evaluarea proprie a rezervării."""
+    return RatingService.present(RatingService(db).get(user, booking_id))
+
+
+@router.put(
+    "/{booking_id}/rating",
+    response_model=RatingOut,
+    tags=["Bookings", "Ratings"],
+    summary="Evaluează facilitatea (nota 1–5 și comentariu)",
+    description=(
+        "Creează (201) sau modifică (200) evaluarea, cel mult una per rezervare. "
+        "Doar titularul, doar după ora de sfârșit (409 `BOOKING_NOT_FINISHED`) și "
+        "doar pentru o rezervare neanulată (409 `BOOKING_CANCELLED`). `score` 1–5; "
+        "`comment` opțional, cel mult 500 de caractere. Media facilității se "
+        "actualizează imediat (`rating` în catalog)."
+    ),
+)
+def save_rating(
+    booking_id: int,
+    body: RatingIn,
+    response: Response,
+    user: CurrentUser,
+    db: DbSession,
+) -> RatingOut:
+    """Evaluarea nouă sau modificată."""
+    rating, created = RatingService(db).save(user, booking_id, body)
+    if created:
+        response.status_code = status.HTTP_201_CREATED
+    return RatingService.present(rating)
+
+
+@router.delete(
+    "/{booking_id}/rating",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    tags=["Bookings", "Ratings"],
+    summary="Retrage evaluarea",
+)
+def delete_rating(booking_id: int, user: CurrentUser, db: DbSession) -> Response:
+    """Șterge evaluarea proprie (404 `RATING_NOT_FOUND` dacă nu există)."""
+    RatingService(db).delete(user, booking_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

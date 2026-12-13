@@ -165,6 +165,7 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr("app.routers.user_router.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.services.booking_notices.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.services.notification_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.rating_service.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

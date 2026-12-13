@@ -16,6 +16,7 @@ from app.models import BlockedSlot, BlockReason, Booking, Facility, User
 from app.repositories.blocked_slot_repository import BlockedSlotRepository
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.facility_repository import FacilityRepository
+from app.repositories.rating_repository import RatingRepository
 from app.repositories.waitlist_repository import WaitlistRepository
 from app.schemas.availability import (
     AvailabilityOut,
@@ -40,6 +41,7 @@ from app.services.facility_catalog import (
     known_amenities,
     known_sports,
 )
+from app.services.rating_service import summary_of
 
 MAX_RANGE_DAYS = 14
 NEXT_FREE_LOOKAHEAD_DAYS = 14
@@ -62,7 +64,10 @@ class FacilityService:
         self.bookings = BookingRepository(db)
         self.blocked_slots = BlockedSlotRepository(db)
         self.waitlist = WaitlistRepository(db)
+        self.ratings = RatingRepository(db)
         self.settings = get_settings()
+        # Mediile evaluărilor, citite o singură dată pentru tot catalogul (KAN-108).
+        self._rating_summaries: dict[int, tuple[float, int]] | None = None
 
     # ---------- listă ----------
     def list_page(
@@ -146,7 +151,14 @@ class FacilityService:
             ),
             type=facility.type,
             capacity=facility.capacity,
+            rating=summary_of(self._rating_summary(facility.id)),
         )
+
+    def _rating_summary(self, facility_id: int) -> tuple[float, int] | None:
+        """Media evaluărilor facilității (o singură interogare pe cerere)."""
+        if self._rating_summaries is None:
+            self._rating_summaries = self.ratings.summaries()
+        return self._rating_summaries.get(facility_id)
 
     def _current_status(
         self, facility: Facility, now: dt.datetime

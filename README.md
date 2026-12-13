@@ -730,6 +730,21 @@ Bază de date existentă: rulează `database/migrations/2026-12-11_booking_capac
 - Fișiere: `app/core/logs.py`, `app/core/request_context.py`, `app/core/request_middleware.py`,
   `app/core/monitoring.py`; teste: `tests/test_logging.py` (Sentry primește acolo un transport de test, fără rețea).
 
+### Evaluarea facilității după rezervare (KAN-108)
+
+- `PUT /bookings/{id}/rating` – `{ "score": 1–5, "comment": "..." }` (comentariul opțional, cel mult 500 de
+  caractere; textul gol = fără comentariu). Creează evaluarea (**201**) sau o modifică (**200**): cel mult una per
+  rezervare. Doar **titularul** (altcineva, inclusiv administratorul → 403), doar după **ora de sfârșit** (409
+  `BOOKING_NOT_FINISHED`, cu `extensions.endTime`) și doar pentru o rezervare **neanulată** (409
+  `BOOKING_CANCELLED`). Notă sau comentariu greșit → 400 `VALIDATION_ERROR`.
+- `GET /bookings/{id}/rating` – evaluarea mea (fără evaluare → 404 `RATING_NOT_FOUND`);
+  `DELETE /bookings/{id}/rating` – o retrage (204).
+- **Media facilității**: fiecare facilitate din catalog (`GET /facilities`, și în administrare) are
+  `rating: { "average": 4.3, "count": 12 }` (`average` cu o zecimală, `null` fără evaluări), calculată la fiecare
+  cerere, deci se actualizează imediat după o evaluare nouă, modificată sau retrasă.
+- `GET /facilities/{id}/ratings?page=&pageSize=` – media și evaluările facilității (nota, comentariul, data), cele
+  mai noi primele, **fără numele autorilor**. Pentru orice utilizator autentificat.
+
 ### Tabelele pentru evaluări și sesizări (KAN-107)
 
 Migrarea Alembic `0002` (și `schema.sql`). Endpoint-urile vin în KAN-108 (evaluări) și KAN-109 (sesizări).
