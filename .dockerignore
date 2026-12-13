@@ -1,0 +1,18 @@
+# Ce NU intră în imaginea Docker (KAN-89).
+# .env rămâne doar pe calculatorul tău: setările vin din docker-compose.yml.
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.idea
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+tests
+README.md
+Dockerfile
+docker-compose.yml

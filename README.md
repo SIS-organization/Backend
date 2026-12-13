@@ -684,6 +684,38 @@ pentru orice scriere: cereri simultane, scripturi sau modificări din pgAdmin.
 Bază de date existentă: rulează `database/migrations/2026-12-11_booking_capacity.sql`. Fișierul conține la final
 și o interogare (comentată) care arată rezervările existente care depășesc deja capacitatea.
 
+### Docker Compose (KAN-89)
+
+Tot proiectul pornește cu o singură comandă, fără Python, Node sau PostgreSQL instalate (doar
+[Docker Desktop](https://www.docker.com/products/docker-desktop/)). Din folderul backend-ului:
+
+```
+docker compose up --build
+```
+
+| Serviciu | Adresă | Ce este |
+|---|---|---|
+| `frontend` | http://localhost:5173 | aplicația React, construită și servită de nginx |
+| `backend` | http://localhost:8000/docs | API-ul (Swagger UI) |
+| `mailpit` | http://localhost:8025 | e-mailurile trimise de aplicație (nu pleacă nimic în afară) |
+| `db` | `localhost:5434` | PostgreSQL 16 (pgAdmin: utilizator `postgres`, baza `db_campus_sports`) |
+
+- **Prima pornire**: backend-ul așteaptă baza, rulează `alembic upgrade head` (creează schema), apoi
+  `database/seed.sql` (datele de test). La repornire aplică doar migrările noi; seed-ul rulează **doar**
+  dacă nu există niciun utilizator, deci datele nu se dublează și nu se șterg (`docker/start.py`).
+- **Setări**: compose citește fișierul `.env` din folderul backend-ului (același ca la rularea din PyCharm).
+  Obligatoriu: `JWT_SECRET` (fără el pornirea se oprește cu un mesaj). Opțional: `DOCKER_DB_PASSWORD`
+  (parola bazei din container), `FRONTEND_DIR` (dacă frontend-ul nu este în `../../Frontend/Frontend`),
+  `FRONTEND_USE_MOCK_API` (`true` implicit: frontend-ul folosește datele lui simulate cât timp autentificarea
+  nu este legată de backend). `.env` nu intră în imagini (`.dockerignore`).
+- **Securitate**: toate porturile sunt deschise doar pe calculatorul tău (`127.0.0.1`); backend-ul rulează
+  în container cu un utilizator obișnuit, nu cu root; e-mailurile merg doar în Mailpit.
+- **Baza din container este separată** de cea din pgAdmin-ul tău (portul 5434, nu 5432 / 5433).
+- Comenzi utile: `docker compose down` (oprește), `docker compose down -v` (oprește și **șterge datele**
+  bazei din container; la următoarea pornire se reîncarcă seed-ul), `docker compose logs -f backend`.
+- Fișiere: `Dockerfile` și `.dockerignore` (backend), `docker-compose.yml`, `docker/start.py`; în proiectul de
+  frontend: `Dockerfile`, `nginx.conf`, `.dockerignore`.
+
 ### Migrări Alembic (KAN-15, KAN-88)
 
 Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic.ini`, migrările în
@@ -992,6 +1024,7 @@ app/
   repositories/      interogările SQL
   services/          regulile de business (sso/: furnizori SSO, PKCE, roluri)
   routers/           endpoint-urile HTTP
+docker/              start.py (pornirea backend-ului în Docker, KAN-89)
 database/            schema.sql, seed.sql, migrations/ (modificări pentru baze existente),
                      alembic/ (migrările Alembic, KAN-15)
 tests/               teste pytest pe PostgreSQL

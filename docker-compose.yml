@@ -1,0 +1,78 @@
+# Tot proiectul cu o singură comandă (KAN-89):  docker compose up --build
+#
+#   Frontend   http://localhost:5173
+#   Backend    http://localhost:8000/docs   (Swagger UI)
+#   Mailpit    http://localhost:8025        (e-mailurile trimise de aplicație)
+#   PostgreSQL localhost:5434               (pentru pgAdmin; utilizator postgres)
+#
+# Valorile se citesc din fișierul .env din acest folder (același ca la rularea
+# din PyCharm). Obligatoriu: JWT_SECRET. Opțional: DOCKER_DB_PASSWORD,
+# FRONTEND_DIR, FRONTEND_USE_MOCK_API (vezi .env.example).
+# Toate porturile sunt deschise DOAR pe calculatorul tău (127.0.0.1).
+# Detalii în README.md, secțiunea „Docker Compose (KAN-89)”.
+
+name: usv-sport
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: db_campus_sports
+      POSTGRES_USER: postgres
+      # Parola bazei din container. Implicita e doar pentru rularea locală.
+      POSTGRES_PASSWORD: ${DOCKER_DB_PASSWORD:-campus_docker_local}
+    volumes:
+      # Datele rămân între porniri (se șterg cu: docker compose down -v).
+      - db-data:/var/lib/postgresql/data
+    ports:
+      # 5434 pe calculator, ca să nu se bată cu PostgreSQL-ul instalat (5432/5433).
+      - "127.0.0.1:5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db_campus_sports"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    # Server SMTP de test: prinde toate e-mailurile, nu trimite nimic în afară.
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  backend:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${DOCKER_DB_PASSWORD:-campus_docker_local}@db:5432/db_campus_sports
+      JWT_SECRET: ${JWT_SECRET:?Pune JWT_SECRET in fisierul .env (vezi .env.example)}
+      EMAIL_MODE: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_SECURITY: none
+      FRONTEND_URL: http://localhost:5173
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      # Folderul proiectului de frontend (alt repository). Implicit: structura
+      # Proiect/Backend/Backend și Proiect/Frontend/Frontend.
+      context: ${FRONTEND_DIR:-../../Frontend/Frontend}
+      args:
+        # Adresa la care browserul tău apelează backend-ul.
+        VITE_API_BASE_URL: http://localhost:8000
+        # true = datele simulate ale frontend-ului (cât timp autentificarea
+        # nu este legată de backend); false = backend-ul real din compose.
+        VITE_USE_MOCK_API: ${FRONTEND_USE_MOCK_API:-true}
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:5173:80"
+
+volumes:
+  db-data:
