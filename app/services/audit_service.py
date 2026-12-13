@@ -43,6 +43,7 @@ _TYPE_LABELS = {
     AuditEventType.PAYMENT_FAILED: "Plată refuzată",
     AuditEventType.PAYMENT_REFUNDED: "Plată rambursată",
     AuditEventType.BOOKING_RELEASED_EARLY: "Eliberare anticipată",
+    AuditEventType.REPORT_STATUS_CHANGED: "Sesizare actualizată",
 }
 
 _CANCELLED_BY = {

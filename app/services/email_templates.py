@@ -32,6 +32,7 @@ CATEGORY_LABEL = {
     NotificationCategory.PAYMENT_RECEIPT: "Plată",
     NotificationCategory.PAYMENT_REFUND: "Rambursare",
     NotificationCategory.PAYMENT_EXPIRED: "Plată neefectuată",
+    NotificationCategory.REPORT_UPDATE: "Sesizare",
 }
 
 _FOOTER = (

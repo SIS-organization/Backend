@@ -37,7 +37,8 @@ CREATE TYPE waitlist_status AS ENUM ('active', 'offered', 'fulfilled', 'declined
 CREATE TYPE notification_category AS ENUM ('booking_confirmation', 'reminder', 'cancellation',
                                            'waitlist_offer', 'university_activity', 'maintenance',
                                            'incident_urgent', 'reopening', 'payment_receipt',
-                                           'payment_refund', 'payment_expired');
+                                           'payment_refund', 'payment_expired',
+                                           'report_update');   -- KAN-109: sesizări
 -- Activitățile universității (KAN-13; valorile din Swagger: ActivityType, Recurrence, status).
 CREATE TYPE activity_type        AS ENUM ('course', 'event');
 CREATE TYPE activity_status      AS ENUM ('published', 'cancelled');
@@ -58,7 +59,8 @@ CREATE TYPE audit_event_type AS ENUM ('maintenance_closure', 'booking_cancelled'
                                       'facility_updated', 'facility_deactivated',
                                       'preferences_updated', 'payment_succeeded',
                                       'payment_failed', 'payment_refunded',
-                                      'booking_released_early');
+                                      'booking_released_early',
+                                      'report_status_changed');   -- KAN-109
 -- Plățile (Swagger: PaymentStatus, PriceTier): tariful unei rezervări și starea plății.
 CREATE TYPE price_tier     AS ENUM ('reduced', 'full');
 CREATE TYPE payment_status AS ENUM ('pending', 'succeeded', 'failed', 'expired', 'cancelled', 'refunded');

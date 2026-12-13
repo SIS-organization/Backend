@@ -22,6 +22,7 @@ from app.routers import (
     admin_router,
     auth_router,
     booking_router,
+    facility_report_router,
     facility_router,
     health_router,
     notification_router,
@@ -185,6 +186,7 @@ def create_app() -> FastAPI:
         user_router,
         payment_router,
         notification_router,
+        facility_report_router,
         admin_router,
     ):
         app.include_router(router_module.router, prefix="/v1")

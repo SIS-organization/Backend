@@ -75,6 +75,8 @@ class NotificationCategory(str, enum.Enum):
     PAYMENT_RECEIPT = "payment_receipt"
     PAYMENT_REFUND = "payment_refund"
     PAYMENT_EXPIRED = "payment_expired"
+    # KAN-109: o sesizare a utilizatorului și-a schimbat starea.
+    REPORT_UPDATE = "report_update"
 
 
 class BlockReason(str, enum.Enum):
@@ -165,6 +167,8 @@ class AuditEventType(str, enum.Enum):
     PAYMENT_REFUNDED = "payment_refunded"
     # KAN-40: eliberarea anticipată a restului unei rezervări.
     BOOKING_RELEASED_EARLY = "booking_released_early"
+    # KAN-109: administratorul a schimbat starea unei sesizări.
+    REPORT_STATUS_CHANGED = "report_status_changed"
 
 
 class PriceTier(str, enum.Enum):

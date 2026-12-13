@@ -745,6 +745,38 @@ Bază de date existentă: rulează `database/migrations/2026-12-11_booking_capac
 - `GET /facilities/{id}/ratings?page=&pageSize=` – media și evaluările facilității (nota, comentariul, data), cele
   mai noi primele, **fără numele autorilor**. Pentru orice utilizator autentificat.
 
+### Sesizări de la utilizatori (KAN-109)
+
+Bază de date existentă: `alembic upgrade head` (migrarea `0003`: categoria de notificare `report_update` și tipul
+`report_status_changed` din jurnal).
+
+**Utilizatorul** (`/facility-reports`; fiecare vede doar sesizările lui, a altcuiva → 404):
+
+- `POST /facility-reports` – `{ "facilityId": 1, "bookingId": 12, "description": "Plasa porții este ruptă." }`
+  (`bookingId` opțional: rezervarea ta, la aceeași facilitate, altfel 422 `INVALID_BOOKING`; descrierea 10–1000 de
+  caractere). Cel mult **10 sesizări în 24 de ore** per utilizator (429 `REPORT_LIMIT_REACHED`). Răspuns 201, cu
+  `code` (ex. `SES-12`) și `status: new`.
+- `GET /facility-reports?status=` și `GET /facility-reports/{id}` – sesizările mele (cu răspunsul
+  administratorului, `adminNote`).
+- `PUT /facility-reports/{id}/photo` – corpul cererii este **imaginea** (`Content-Type` `image/jpeg`, `image/png`
+  sau `image/webp`), cel mult 2 MB (413 `PHOTO_TOO_LARGE`, citirea se oprește la 2 MB). Conținutul este verificat
+  după primii octeți: alt tip decât cel declarat, SVG, GIF sau orice altceva → 422 `INVALID_PHOTO`. Doar cât timp
+  sesizarea este nouă (409 `REPORT_NOT_EDITABLE`).
+- `GET /facility-reports/{id}/photo` – pentru autor și administratori, cu `nosniff` și
+  `Content-Security-Policy: sandbox` (o imagine deschisă direct nu poate rula nimic).
+
+**Administratorul** (`/admin/facility-reports`):
+
+- `GET /admin/facility-reports?status=&facilityId=` – toate sesizările, cele mai noi primele, cu autorul (nume,
+  e-mail, rol) și `totals` (câte sunt `new` / `inProgress` / `resolved`, pentru file).
+- `PATCH /admin/facility-reports/{id}` – `{ "status": "in_progress" | "resolved", "adminNote": "..." }`. Stări:
+  nouă → în lucru / rezolvată; în lucru → rezolvată; rezolvată → în lucru (redeschidere); altfel 409
+  `INVALID_STATUS_TRANSITION` (aceeași stare fără răspuns nou → 409 `REPORT_STATUS_UNCHANGED`). La rezolvare se
+  salvează cine și când (`resolvedBy`, `resolvedAt`); la redeschidere se șterg.
+- **Autorul este anunțat** la fiecare stare nouă: notificare în aplicație (categoria `report_update`, în fila
+  „Campus și incidente”) și e-mail, cu răspunsul administratorului. Un răspuns fără schimbare de stare nu trimite
+  notificare. Fiecare modificare apare în jurnalul de acțiuni („Sesizare actualizată”, ex. „Nouă → Rezolvată”).
+
 ### Tabelele pentru evaluări și sesizări (KAN-107)
 
 Migrarea Alembic `0002` (și `schema.sql`). Endpoint-urile vin în KAN-108 (evaluări) și KAN-109 (sesizări).
@@ -817,8 +849,9 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
 - **Revenirea** (`alembic downgrade base`) sub schema inițială nu este permisă: ar șterge toate datele.
 - **Datele de pornire** nu fac parte din migrări: după `alembic upgrade head` pe o bază nouă se rulează
   `database/seed.sql`.
-- **Reviziile**: `0001` – schema inițială; `0002` – tabelele pentru evaluări și sesizări (KAN-107).
-- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0003` creează fișierul migrării;
+- **Reviziile**: `0001` – schema inițială; `0002` – tabelele pentru evaluări și sesizări (KAN-107); `0003` –
+  valorile noi pentru notificările și jurnalul sesizărilor (KAN-109).
+- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0004` creează fișierul migrării;
   aceeași schimbare se face și în `database/schema.sql`. `alembic revision --autogenerate` compară cu modelele
   SQLAlchemy, dar nu vede triggerele și funcțiile, deci o migrare generată se verifică de mână.
 - **Scripturile vechi din `database/migrations/`** (2026-11-19 … 2026-12-11) sunt incluse toate în revizia

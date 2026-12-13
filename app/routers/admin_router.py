@@ -19,6 +19,7 @@ from app.routers import (
     admin_bookings_router,
     admin_deliveries_router,
     admin_facilities_router,
+    admin_facility_reports_router,
     admin_incidents_router,
     admin_payments_router,
     admin_preferences_router,
@@ -46,6 +47,8 @@ router.include_router(admin_preferences_router.router)  # KAN-83: /admin/me/pref
 # KAN-84: /admin/notification-deliveries
 router.include_router(admin_deliveries_router.router)
 router.include_router(admin_payments_router.router)  # /admin/payments
+# KAN-109: /admin/facility-reports (sesizările utilizatorilor)
+router.include_router(admin_facility_reports_router.router)
 
 fallback_router = APIRouter(
     prefix="/admin", dependencies=[Depends(require_admin)], include_in_schema=False

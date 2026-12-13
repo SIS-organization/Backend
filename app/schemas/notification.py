@@ -41,6 +41,7 @@ TAB_CATEGORIES: dict[NotificationTab, frozenset[NotificationCategory]] = {
             NotificationCategory.MAINTENANCE,
             NotificationCategory.INCIDENT_URGENT,
             NotificationCategory.REOPENING,
+            NotificationCategory.REPORT_UPDATE,  # KAN-109: sesizările
         }
     ),
 }
