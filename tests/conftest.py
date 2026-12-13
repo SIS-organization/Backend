@@ -105,7 +105,7 @@ def clean_bookings():
     with SessionLocal() as db:
         db.execute(
             text(
-                "TRUNCATE facility_reports, facility_ratings, "
+                "TRUNCATE monthly_report_emails, facility_reports, facility_ratings, "
                 "refunds, payments, admin_preferences, "
                 "notification_preferences, audit_log, "
                 "notifications, "
@@ -169,6 +169,10 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr(
         "app.services.facility_report_service.now_local", lambda: FAKE_NOW
     )
+    monkeypatch.setattr(
+        "app.services.monthly_report_service.now_local", lambda: FAKE_NOW
+    )
+    monkeypatch.setattr("app.routers.admin_reports_router.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

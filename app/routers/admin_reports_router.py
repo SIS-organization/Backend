@@ -4,14 +4,23 @@ Routerul este inclus în `admin_router.router`, deci moștenește garda
 `require_admin` (401 fără autentificare, 403 pentru ne-administratori).
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response
 
-from app.routers.dependencies import DbSession
+from app.core.time import now_local
+from app.routers.dependencies import CurrentUser, DbSession
 from app.schemas.occupancy import OccupancyReport
-from app.schemas.report import ReportSummary
+from app.schemas.report import (
+    MonthlyReportDelivery,
+    MonthlyReportSent,
+    ReportSummary,
+)
+from app.services.monthly_report_service import (
+    MonthlyReportService,
+    previous_month,
+)
 from app.services.occupancy_service import MAX_PERIOD_DAYS as OCCUPANCY_MAX_DAYS
 from app.services.occupancy_service import OccupancyService
 from app.services.report_service import MAX_PERIOD_DAYS, XLSX_TYPE, ReportService
@@ -110,4 +119,65 @@ def export_report(
             "Content-Disposition": f'attachment; filename="{name}"',
             "Cache-Control": "no-store",
         },
+    )
+
+
+# ---------- KAN-113: raportul lunar pe e-mail ----------
+Month = Annotated[
+    str | None,
+    Query(
+        pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+        description="Luna raportului, YYYY-MM (implicit luna trecută)",
+    ),
+]
+
+
+@router.get(
+    "/monthly",
+    response_model=list[MonthlyReportDelivery],
+    summary="Trimiterile raportului lunar",
+    description=(
+        "KAN-113: în prima zi a fiecărei luni, fiecare administrator activ primește "
+        "pe e-mail raportul lunii trecute (PDF atașat), fără să aleagă asta. Aici "
+        "se vede starea fiecărei trimiteri (`queued`, `sent`, `retrying`, `failed`), "
+        "cele mai noi primele."
+    ),
+)
+def monthly_report_history(db: DbSession) -> list[MonthlyReportDelivery]:
+    return [
+        MonthlyReportDelivery(
+            month=f"{item.period_start:%Y-%m}",
+            admin_id=item.admin_user_id,
+            admin_name=f"{item.admin.first_name} {item.admin.last_name}",
+            status=item.status.value,
+            attempts=item.attempts,
+            last_error=item.last_error,
+            sent_at=item.sent_at,
+        )
+        for item in MonthlyReportService(db).history()
+    ]
+
+
+@router.post(
+    "/monthly/send-now",
+    response_model=MonthlyReportSent,
+    summary="Trimite-mi acum raportul lunar",
+    description=(
+        "Trimite imediat raportul lunar (PDF atașat) **doar administratorului "
+        "curent**, de ex. pentru verificare; trimiterile programate nu se schimbă. "
+        "`delivered=false` dacă e-mailurile sunt simulate (`EMAIL_MODE=simulated`). "
+        "Serverul de e-mail indisponibil → 503 `EMAIL_NOT_SENT`."
+    ),
+)
+def send_monthly_report_now(
+    admin: CurrentUser, db: DbSession, month: Month = None
+) -> MonthlyReportSent:
+    period = (
+        datetime.strptime(month, "%Y-%m").date()
+        if month
+        else previous_month(now_local().date())
+    )
+    sent_to, delivered = MonthlyReportService(db).send_now(admin, period)
+    return MonthlyReportSent(
+        month=f"{period:%Y-%m}", sent_to=sent_to, delivered=delivered
     )

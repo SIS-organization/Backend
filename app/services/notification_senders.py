@@ -13,6 +13,7 @@ fiecare are aceeași metodă `send`, iar `get_sender()` îl alege din configurar
 
 import smtplib
 import ssl
+from email.message import EmailMessage
 from typing import Protocol
 
 from app.core.config import Settings, get_settings
@@ -64,7 +65,10 @@ class SmtpSender:
         user = delivery.notification.user
         if user is None or not (user.email or "").strip():
             raise DeliveryError("Destinatarul nu are o adresă de e-mail.")
-        message = build_email(delivery.notification, user, self.settings)
+        self.send_message(build_email(delivery.notification, user, self.settings))
+
+    def send_message(self, message: EmailMessage) -> None:
+        """Trimite un e-mail gata construit (folosit și de raportul lunar, KAN-113)."""
         try:
             with self._connect() as smtp:
                 if self.settings.smtp_username:
@@ -126,6 +130,22 @@ class ChannelSender:
         """Trimite prin furnizorul canalului livrării."""
         sender = self.email if delivery.channel == "email" else self.others
         sender.send(delivery)
+
+
+def send_email(message: EmailMessage) -> bool:
+    """Trimite un e-mail care nu ține de o notificare (ex. raportul lunar).
+
+    Întoarce True dacă a plecat prin SMTP și False dacă e-mailurile sunt simulate
+    (`EMAIL_MODE=simulated`); `DeliveryError` la eșec (și în simulare, dacă
+    `email` este în `NOTIFICATION_SIMULATED_FAILURES`, pentru demonstrații).
+    """
+    settings = get_settings()
+    if settings.email_mode != "smtp":
+        if "email" in settings.notification_simulated_failures:
+            raise DeliveryError("Serverul de E-mail nu a răspuns la timp.")
+        return False
+    SmtpSender(settings).send_message(message)
+    return True
 
 
 def get_sender() -> Sender:

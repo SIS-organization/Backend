@@ -549,6 +549,26 @@ Doar administratori. `GET /admin/reports/occupancy?from=YYYY-MM-DD&to=YYYY-MM-DD
 - Doar date agregate, fără informații despre utilizatori. `to` înaintea lui `from` sau peste 92 de zile → 400;
   facilitate inexistentă → 404.
 
+### Raportul lunar pe e-mail (KAN-113)
+
+Bază de date existentă: `alembic upgrade head` (migrarea `0004`, tabela `monthly_report_emails`).
+
+- **În prima zi a fiecărei luni**, procesul din fundal trimite **fiecărui administrator activ** raportul de
+  activitate al lunii trecute: rezumatul în e-mail (rezervări, închideri de mentenanță, încasări) și raportul
+  complet ca **PDF atașat** (același ca la `GET /admin/reports/export?format=pdf`). Nu trebuie ales nimic: îl
+  primesc toți administratorii activi (cei suspendați, nu).
+- **O singură dată pe lună** pentru fiecare administrator: fiecare trimitere are un rând în
+  `monthly_report_emails` (unic pe lună + administrator), deci repornirile sau mai multe procese nu dublează
+  e-mailul. Dacă aplicația a fost oprită pe 1, raportul pleacă în primele 3 zile ale lunii, la pornire.
+- **Erori**: dacă serverul de e-mail nu răspunde, se reîncearcă automat (după 1, 5, 15, 60 de minute), până la
+  `NOTIFICATION_MAX_ATTEMPTS` (implicit 5); apoi trimiterea devine `failed`, cu motivul în `lastError`.
+- Cu `EMAIL_MODE=simulated` (implicit) nu pleacă nimic; cu `EMAIL_MODE=smtp` (ex. Mailpit) e-mailul apare la
+  http://localhost:8025, cu PDF-ul atașat.
+- `GET /admin/reports/monthly` – istoricul trimiterilor (luna, administratorul, `status`, încercări, eroarea).
+- `POST /admin/reports/monthly/send-now?month=YYYY-MM` – trimite **acum** raportul (implicit luna trecută) doar
+  administratorului curent, pentru verificare; trimiterile programate nu se schimbă. Răspuns: `sentTo`,
+  `delivered` (`false` în modul simulat). Server de e-mail indisponibil → 503 `EMAIL_NOT_SENT`.
+
 ### Livrarea notificărilor și reîncercarea (KAN-84)
 
 Doar administratori.
@@ -866,8 +886,8 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
 - **Datele de pornire** nu fac parte din migrări: după `alembic upgrade head` pe o bază nouă se rulează
   `database/seed.sql`.
 - **Reviziile**: `0001` – schema inițială; `0002` – tabelele pentru evaluări și sesizări (KAN-107); `0003` –
-  valorile noi pentru notificările și jurnalul sesizărilor (KAN-109).
-- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0004` creează fișierul migrării;
+  valorile noi pentru notificările și jurnalul sesizărilor (KAN-109); `0004` – trimiterile raportului lunar (KAN-113).
+- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0005` creează fișierul migrării;
   aceeași schimbare se face și în `database/schema.sql`. `alembic revision --autogenerate` compară cu modelele
   SQLAlchemy, dar nu vede triggerele și funcțiile, deci o migrare generată se verifică de mână.
 - **Scripturile vechi din `database/migrations/`** (2026-11-19 … 2026-12-11) sunt incluse toate în revizia

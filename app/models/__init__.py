@@ -28,6 +28,7 @@ from app.models.enums import (
 from app.models.facility import Facility
 from app.models.facility_feedback import FacilityRating, FacilityReport
 from app.models.incident import Incident
+from app.models.monthly_report import MonthlyReportEmail
 from app.models.notification import Notification
 from app.models.notification_delivery import NotificationDelivery
 from app.models.notification_preferences import NotificationPreferences
@@ -56,6 +57,7 @@ __all__ = [
     "Incident",
     "IncidentStatus",
     "IncidentType",
+    "MonthlyReportEmail",
     "Notification",
     "NotificationCategory",
     "NotificationDelivery",

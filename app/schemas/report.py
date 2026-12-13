@@ -2,8 +2,9 @@
 
 import datetime as dt
 
-from pydantic import Field
+from pydantic import Field, field_serializer
 
+from app.core.time import to_api
 from app.schemas.common import CamelModel
 from app.schemas.payment import MoneyOut
 
@@ -65,3 +66,29 @@ class ReportSummary(CamelModel):
     maintenance: MaintenanceReport
     revenue: ReportRevenue
     note: str
+
+
+# ---------- KAN-113: raportul lunar pe e-mail ----------
+class MonthlyReportSent(CamelModel):
+    """Rezultatul trimiterii imediate a raportului lunar."""
+
+    month: str  # YYYY-MM
+    sent_to: str
+    # False = e-mailurile sunt simulate (EMAIL_MODE=simulated): nu a plecat nimic.
+    delivered: bool
+
+
+class MonthlyReportDelivery(CamelModel):
+    """O trimitere programată a raportului lunar (istoric)."""
+
+    month: str  # YYYY-MM
+    admin_id: int
+    admin_name: str
+    status: str  # queued / sent / retrying / failed
+    attempts: int
+    last_error: str | None = None
+    sent_at: dt.datetime | None = None
+
+    @field_serializer("sent_at")
+    def _with_offset(self, value: dt.datetime | None) -> str | None:
+        return to_api(value).isoformat() if value is not None else None

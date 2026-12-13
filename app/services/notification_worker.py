@@ -1,5 +1,6 @@
 """Procesul din fundal: trimite livrările scadente (KAN-84), anulează
-rezervările neplătite la timp (plăți) și pune în coadă reminderele (KAN-49).
+rezervările neplătite la timp (plăți), pune în coadă reminderele (KAN-49) și
+trimite raportul lunar administratorilor (KAN-113).
 
 Pornește odată cu aplicația (`lifespan` din `main.py`) și, la fiecare
 `notification_worker_interval_seconds`, anulează rezervările a căror plată a
@@ -8,7 +9,7 @@ aceeași rundă), apoi trimite livrările din coadă și pe cele a căror reînc
 venit. Fiecare rundă folosește o sesiune proprie și rulează
 într-un fir separat, ca să nu blocheze cererile HTTP.
 
-Cei trei pași sunt independenți: o eroare într-unul (ex. la anularea plăților)
+Pașii sunt independenți: o eroare într-unul (ex. la anularea plăților)
 este scrisă în log, iar ceilalți rulează mai departe în aceeași rundă, ca
 reminderele (KAN-51) și livrările să plece la timp. O eroare a întregii runde
 (ex. baza de date indisponibilă) este scrisă în log, iar procesul continuă la
@@ -25,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.services.booking_notices import BookingNotices
+from app.services.monthly_report_service import MonthlyReportService
 from app.services.notification_delivery_service import NotificationDeliveryService
 from app.services.payment_flow_service import PaymentFlowService
 
@@ -37,6 +39,8 @@ def run_once() -> int:
     with SessionLocal() as db:
         _step(db, "anularea plăților expirate", PaymentFlowService(db).expire_due)
         _step(db, "reminderele", BookingNotices(db).send_due_reminders)
+        # KAN-113: raportul lunar, în prima zi a lunii, către toți administratorii.
+        _step(db, "raportul lunar", MonthlyReportService(db).send_due)
         attempted = _step(
             db, "livrarea notificărilor", NotificationDeliveryService(db).process_due
         )

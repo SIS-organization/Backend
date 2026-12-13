@@ -18,6 +18,8 @@ from app.models import Notification, NotificationCategory, User
 
 # Ruta din frontend cu rezervările utilizatorului (linkul din e-mail).
 BOOKINGS_PATH = "/programari"
+# Pagina de rapoarte a administratorului (linkul din raportul lunar, KAN-113).
+ADMIN_REPORTS_PATH = "/admin/rapoarte"
 
 # Rândul de deasupra titlului, după categoria notificării.
 CATEGORY_LABEL = {
@@ -96,7 +98,14 @@ _STYLE_BUTTON = (
 _STYLE_FOOTER = "margin:24px 0 0;font-size:12px;color:#6b7280"
 
 
-def _html(label: str, first_name: str, title: str, body: str, link: str) -> str:
+def _html(
+    label: str,
+    first_name: str,
+    title: str,
+    body: str,
+    link: str,
+    button: str = "Vezi rezervările tale",
+) -> str:
     """Varianta HTML: un card simplu, cu tot textul escapat."""
     paragraphs = "".join(
         f'<p style="margin:0 0 12px">{escape(line)}</p>'
@@ -117,7 +126,7 @@ def _html(label: str, first_name: str, title: str, body: str, link: str) -> str:
           {paragraphs}
           <p style="margin:20px 0">
             <a href="{escape(link, quote=True)}"
-               style="{_STYLE_BUTTON}">Vezi rezervările tale</a>
+               style="{_STYLE_BUTTON}">{escape(button)}</a>
           </p>
           <p style="{_STYLE_FOOTER}">{escape(_FOOTER)}</p>
         </td></tr>
@@ -127,3 +136,42 @@ def _html(label: str, first_name: str, title: str, body: str, link: str) -> str:
 </body>
 </html>
 """
+
+
+def build_monthly_report_email(
+    admin: User,
+    settings: Settings,
+    month_label: str,
+    summary_lines: list[str],
+    pdf: bytes,
+    filename: str,
+) -> EmailMessage:
+    """Raportul lunar (KAN-113): un rezumat în e-mail și raportul complet în PDF,
+    atașat. `month_label` este de forma „noiembrie 2026”."""
+    name = _one_line(f"{admin.first_name} {admin.last_name}")
+    title = f"Raportul de activitate – {month_label}"
+    body = (
+        f"Raportul de activitate al bazei sportive pentru {month_label} este atașat "
+        "(PDF).\n" + "\n".join(summary_lines)
+    )
+    link = settings.frontend_url.rstrip("/") + ADMIN_REPORTS_PATH
+
+    message = EmailMessage()
+    message["Subject"] = f"USV Sport · {_one_line(title)}"
+    message["From"] = settings.email_from
+    message["To"] = formataddr((name, admin.email.strip()))
+    sender_domain = parseaddr(settings.email_from)[1].rpartition("@")[2]
+    message["Message-ID"] = make_msgid(domain=sender_domain or None)
+    message["Auto-Submitted"] = "auto-generated"
+    message.set_content(
+        f"Bună, {admin.first_name},\n\n{body}\n\n"
+        f"Rapoartele din aplicație: {link}\n\n--\n{_FOOTER}\n"
+    )
+    message.add_alternative(
+        _html("Raport lunar", admin.first_name, title, body, link, "Vezi rapoartele"),
+        subtype="html",
+    )
+    message.add_attachment(
+        pdf, maintype="application", subtype="pdf", filename=filename
+    )
+    return message
