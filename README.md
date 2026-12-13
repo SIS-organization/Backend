@@ -533,6 +533,22 @@ Doar administratori.
 Bază de date existentă: rulează `database/migrations/2026-12-04_reports_preferences.sql` (tabela
 `admin_preferences` și tipul `preferences_updated` în jurnal), după `2026-12-04_facility_admin.sql`.
 
+### Gradul de ocupare pe facilități și intervale (KAN-112)
+
+Doar administratori. `GET /admin/reports/occupancy?from=YYYY-MM-DD&to=YYYY-MM-DD&facilityId=` (perioada în zile
+întregi, cel mult 92; `facilityId` opțional):
+
+- Unitatea este **ora-loc**: o oră din programul facilității, pentru un loc (bazinul cu capacitatea 4 are 4 ore-loc
+  în fiecare oră). Pentru fiecare facilitate: `places` (ore-loc din program), `blocked` (ore blocate de activități
+  USV sau mentenanță), `available`, `booked` (rezervări neanulate – active sau încheiate – cel mult cât capacitatea),
+  `free` și `rate` = rezervate / disponibile, în procente cu o zecimală (`null` dacă nu e nimic disponibil). O
+  rezervare rămasă într-o oră blocată nu se numără. O rezervare de mai multe ore se numără în fiecare oră.
+- Defalcări: `days` (fiecare zi), `byWeekday` (luni … duminică), `byHour` (08:00 … 20:00), `heatmap` (harta
+  „zi a săptămânii × oră”, pentru orele aglomerate și cele goale) și `busiest` / `quietest` (primele 3 celule din
+  hartă, dintre cele cu ore disponibile). `overall` adună toate facilitățile din raport.
+- Doar date agregate, fără informații despre utilizatori. `to` înaintea lui `from` sau peste 92 de zile → 400;
+  facilitate inexistentă → 404.
+
 ### Livrarea notificărilor și reîncercarea (KAN-84)
 
 Doar administratori.

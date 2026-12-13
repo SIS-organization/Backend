@@ -10,7 +10,10 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Response
 
 from app.routers.dependencies import DbSession
+from app.schemas.occupancy import OccupancyReport
 from app.schemas.report import ReportSummary
+from app.services.occupancy_service import MAX_PERIOD_DAYS as OCCUPANCY_MAX_DAYS
+from app.services.occupancy_service import OccupancyService
 from app.services.report_service import MAX_PERIOD_DAYS, XLSX_TYPE, ReportService
 
 router = APIRouter(prefix="/reports", tags=["Admin – Rapoarte"])
@@ -42,6 +45,31 @@ def report_summary(
     facility_id: FacilityFilter = None,
 ) -> ReportSummary:
     return ReportService(db).summary(date_from, date_to, facility_id)
+
+
+@router.get(
+    "/occupancy",
+    response_model=OccupancyReport,
+    summary="Gradul de ocupare pe facilități, zile și ore",
+    description=(
+        "KAN-112: pentru fiecare facilitate (sau doar `facilityId`), în perioada "
+        "`from`–`to` (zile întregi, cel mult "
+        f"{OCCUPANCY_MAX_DAYS}): ore-loc din program (`places`), blocate de "
+        "activități USV / mentenanță (`blocked`), disponibile, rezervate (rezervări "
+        "neanulate) și libere; `rate` = rezervate / disponibile, în procente. "
+        "Defalcat pe zile (`days`), zile ale săptămânii (`byWeekday`), ore (`byHour`) "
+        "și pe harta „zi × oră” (`heatmap`), cu cele mai aglomerate (`busiest`) și "
+        "cele mai goale (`quietest`) intervale. Doar date agregate. `to` înaintea "
+        "lui `from` sau perioadă prea lungă → 400; facilitate inexistentă → 404."
+    ),
+)
+def occupancy_report(
+    db: DbSession,
+    date_from: DateFrom,
+    date_to: DateTo,
+    facility_id: FacilityFilter = None,
+) -> OccupancyReport:
+    return OccupancyService(db).report(date_from, date_to, facility_id)
 
 
 @router.get(
