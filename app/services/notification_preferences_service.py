@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import UnprocessableError
 from app.models import NotificationCategory, NotificationPreferences, User
+from app.models.enums import ADMIN_ONLY_CATEGORIES
 from app.schemas.notification_preferences import (
     CategoryChannelsOut,
     ChannelsOut,
@@ -144,6 +145,8 @@ class NotificationPreferencesService:
                 ),
             )
             for category in NotificationCategory
+            # Notificările administratorilor (doar în aplicație) nu au canale de ales.
+            if category not in ADMIN_ONLY_CATEGORIES
         ]
         return NotificationPreferencesOut(
             channels=ChannelsOut(

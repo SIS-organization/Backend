@@ -3,8 +3,8 @@
 Fiecare administrator își vede și își salvează doar propriile preferințe (id-ul
 vine din token, nu din cerere). Până la prima salvare se întorc valorile
 implicite. O schimbare se scrie în jurnal (`preferences_updated`), în aceeași
-tranzacție. Preferințele doar se păstrează aici; trimiterea alertelor pe e-mail
-și a raportului zilnic ține de livrarea notificărilor (Epic 8).
+tranzacție. `in_app_notifications` decide dacă administratorul primește
+notificările din clopoțel (vezi `admin_notifications.py`).
 """
 
 from sqlalchemy.orm import Session
@@ -17,9 +17,7 @@ from app.services.audit_service import AuditService
 
 # Numele opțiunilor, în ordinea din ecran (pentru jurnal).
 _LABELS = {
-    "email_incidents_and_cancellations": "E-mail pentru incidente și anulări",
     "in_app_notifications": "Notificări în platformă",
-    "daily_activity_report": "Raport zilnic de activitate",
 }
 
 
@@ -42,7 +40,7 @@ class AdminPreferencesService:
         return AdminPreferencesOut.model_validate(saved)
 
     def update(self, admin: User, body: AdminPreferencesUpdate) -> AdminPreferencesOut:
-        """Salvează toate cele trei opțiuni; o schimbare se scrie în jurnal."""
+        """Salvează preferințele; o schimbare se scrie în jurnal."""
         saved = self.preferences.get_or_create_for_update(admin.id)
         changes: list[str] = []
         for field, label in _LABELS.items():

@@ -30,6 +30,7 @@ from app.models import (
     DeliveryStatus,
     Incident,
     Notification,
+    NotificationCategory,
     NotificationDelivery,
     User,
 )
@@ -38,6 +39,7 @@ from app.repositories.notification_delivery_repository import (
     NotificationDeliveryRepository,
 )
 from app.schemas.notification_delivery import NotificationDeliveryOut
+from app.services.admin_notifications import notify_admins
 from app.services.audit_service import AuditService
 from app.services.notification_preferences_service import (
     NotificationPreferencesService,
@@ -224,6 +226,16 @@ class NotificationDeliveryService:
             target_user_id=delivery.notification.user_id,
             facility_id=self._facility_id(delivery.notification),
             incident_id=delivery.notification.incident_id,
+        )
+        # Administratorii o văd și în clopoțel (o singură dată, ca intrarea din jurnal).
+        recipient = delivery.notification.user
+        notify_admins(
+            self.db,
+            NotificationCategory.DELIVERY_FAILED,
+            f"Notificare nelivrată: {delivery.reference or 'Notificare'} · {label}",
+            f"{recipient.first_name} {recipient.last_name} · {delivery.attempts} "
+            f"încercări · {delivery.last_error}. Poți reîncerca din Jurnal și "
+            "notificări.",
         )
 
     def _facility_id(self, notification: Notification) -> int | None:

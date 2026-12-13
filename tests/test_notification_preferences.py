@@ -15,11 +15,14 @@ from app.models import (
     NotificationDelivery,
     NotificationPreferences,
 )
+from app.models.enums import ADMIN_ONLY_CATEGORIES
 from app.services.notification_delivery_service import NotificationDeliveryService
 from tests.conftest import ANDREI, DARIA, TEREN, headers, slot
 
 URL = "/v1/users/me/notification-preferences"
 C = NotificationCategory
+# Categoriile din matricea utilizatorului (fără cele doar pentru administratori).
+USER_CATEGORIES = [c for c in C if c not in ADMIN_ONLY_CATEGORIES]
 
 
 def get(client, user=ANDREI):
@@ -60,7 +63,9 @@ def test_defaults_without_saved_preferences(client):
         "email": {"enabled": True, "address": "andrei.munteanu@student.usv.ro"},
         "sms": {"enabled": False, "numberMasked": None, "urgentOnly": True},
     }
-    assert [r["category"] for r in prefs["categories"]] == [c.value for c in C]
+    assert [r["category"] for r in prefs["categories"]] == [
+        c.value for c in USER_CATEGORIES
+    ]
     assert all(r["channels"] == ["in_app", "email"] for r in prefs["categories"])
 
 

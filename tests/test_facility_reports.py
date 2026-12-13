@@ -17,6 +17,7 @@ from app.models import (
     NotificationCategory,
     NotificationDelivery,
 )
+from app.models.enums import ADMIN_ONLY_CATEGORIES
 from tests.conftest import (
     ADMIN,
     ANDREI,
@@ -60,7 +61,13 @@ def update(client, report_id, user=ADMIN, **body):
 
 
 def notifications(db) -> list[Notification]:
-    return db.scalars(select(Notification).order_by(Notification.id)).all()
+    """Notificările autorilor (fără cele din clopoțelul administratorilor,
+    verificate în test_admin_notifications.py)."""
+    return db.scalars(
+        select(Notification)
+        .where(Notification.category.not_in(ADMIN_ONLY_CATEGORIES))
+        .order_by(Notification.id)
+    ).all()
 
 
 # ---------- trimiterea ----------

@@ -76,6 +76,9 @@ class NotificationAction(CamelModel):
         "decline_waitlist_offer",
         "quick_cancel",
         "open_booking",
+        # Doar la notificările administratorilor: `href` este pagina din zona de
+        # administrare a frontendului (ex. /admin/sesizari), nu o cale din API.
+        "open_admin_page",
     ]
     label: str
     href: str

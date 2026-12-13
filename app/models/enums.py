@@ -77,6 +77,17 @@ class NotificationCategory(str, enum.Enum):
     PAYMENT_EXPIRED = "payment_expired"
     # KAN-109: o sesizare a utilizatorului și-a schimbat starea.
     REPORT_UPDATE = "report_update"
+    # Doar pentru administratori (clopoțelul din administrare, migrarea 0005): o
+    # sesizare nouă și o alertă către un utilizator care nu a putut fi livrată.
+    FACILITY_REPORT_NEW = "facility_report_new"
+    DELIVERY_FAILED = "delivery_failed"
+
+
+# Categoriile care ajung doar la administratori (în clopoțel). Nu apar în matricea
+# „Categorie × Canal” din preferințele de notificare ale utilizatorilor.
+ADMIN_ONLY_CATEGORIES = frozenset(
+    {NotificationCategory.FACILITY_REPORT_NEW, NotificationCategory.DELIVERY_FAILED}
+)
 
 
 class BlockReason(str, enum.Enum):

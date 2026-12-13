@@ -38,7 +38,9 @@ CREATE TYPE notification_category AS ENUM ('booking_confirmation', 'reminder', '
                                            'waitlist_offer', 'university_activity', 'maintenance',
                                            'incident_urgent', 'reopening', 'payment_receipt',
                                            'payment_refund', 'payment_expired',
-                                           'report_update');   -- KAN-109: sesizări
+                                           'report_update',    -- KAN-109: sesizări
+                                           -- doar pentru administratori (clopoțelul; migrarea 0005)
+                                           'facility_report_new', 'delivery_failed');
 -- Activitățile universității (KAN-13; valorile din Swagger: ActivityType, Recurrence, status).
 CREATE TYPE activity_type        AS ENUM ('course', 'event');
 CREATE TYPE activity_status      AS ENUM ('published', 'cancelled');
@@ -447,13 +449,12 @@ $$ LANGUAGE plpgsql;
 -- ---------- admin_preferences ----------
 -- Preferințele contului de administrator (KAN-83; Swagger: AdminPreferences).
 -- Un rând per administrator, creat la prima salvare; fără rând = valorile implicite.
+-- Doar notificările în aplicație (opțiunile pe e-mail au fost scoase în migrarea 0005).
 CREATE TABLE admin_preferences (
-    user_id                           integer   PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
-    email_incidents_and_cancellations boolean   NOT NULL DEFAULT true,
-    in_app_notifications              boolean   NOT NULL DEFAULT true,
-    daily_activity_report             boolean   NOT NULL DEFAULT false,
-    created_at                        timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
-    updated_at                        timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest')
+    user_id              integer   PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    in_app_notifications boolean   NOT NULL DEFAULT true,
+    created_at           timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
+    updated_at           timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest')
 );
 
 -- ---------- notification_preferences ----------

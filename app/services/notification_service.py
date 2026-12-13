@@ -36,6 +36,7 @@ from app.schemas.notification import (
     NotificationTab,
     TimeSlotOut,
 )
+from app.services.admin_notifications import ADMIN_LINKS
 
 
 class NotificationService:
@@ -210,8 +211,13 @@ def _action(
     offer: NotificationOffer | None,
     now,
 ) -> NotificationAction | None:
-    """Butonul din card: acceptarea ofertei încă deschise sau deschiderea unei
-    rezervări care încă nu s-a încheiat; altfel niciun buton."""
+    """Butonul din card: acceptarea ofertei încă deschise, deschiderea unei
+    rezervări care încă nu s-a încheiat sau, la notificările administratorilor,
+    pagina din administrare; altfel niciun buton."""
+    link = ADMIN_LINKS.get(notification.category)
+    if link is not None:
+        label, href = link
+        return NotificationAction(type="open_admin_page", label=label, href=href)
     if offer is not None and entry is not None:
         hour = f"{entry.start_time:%H:%M}"
         return NotificationAction(

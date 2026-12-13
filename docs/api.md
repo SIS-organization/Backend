@@ -242,7 +242,8 @@ NOTIFICATION_NOT_FOUND` ca una inexistentă.
 - `action`: pentru o ofertă din lista de așteptare încă deschisă – `accept_waitlist_offer` („Solicită mutarea la
   HH:MM” / „Rezervă intervalul de la HH:MM”, `href` = `/waitlist/{id}/accept`), împreună cu `offer` (intervalul
   actual, cel oferit, `replacesNotAdds`, `offerExpiresAt`); pentru o rezervare confirmată care nu s-a încheiat –
-  `open_booking` („Vezi rezervarea”, `href` = `/bookings/{id}`); altfel `null`.
+  `open_booking` („Vezi rezervarea”, `href` = `/bookings/{id}`); la notificările administratorilor –
+  `open_admin_page` (`href` = pagina din zona de administrare a frontendului, vezi 9.9); altfel `null`.
 - O notificare deja citită își păstrează momentul primei citiri; `read-all` atinge doar notificările utilizatorului.
 
 ### Preferințele de notificare (KAN-52)
@@ -681,11 +682,19 @@ Doar administratori.
 - XLSX (openpyxl): foaia „Raport”, cu numere reale în celule; textele care încep cu `=`, `+`, `-`, `@` primesc `'` în
   față (nu devin formule). PDF (fpdf2): indicatorii, tabelul pe facilități și mentenanța, cu fontul DejaVu Sans din
   `app/assets/fonts` (are diacriticele ă, â, î, ș, ț; licența în `LICENSE.txt` din același folder).
-- Preferințele: `emailIncidentsAndCancellations`, `inAppNotifications`, `dailyActivityReport` (implicit `true`,
-  `true`, `false` până la prima salvare). `PUT` cere toate trei, doar `true` / `false`; câmpurile necunoscute → `400`.
+- Preferințele: doar `inAppNotifications` (implicit `true` până la prima salvare) – dacă administratorul primește
+  notificările din clopoțel (mai jos). `PUT` îl cere, doar `true` / `false`; câmpurile necunoscute → `400`, inclusiv
+  vechile opțiuni pe e-mail `emailIncidentsAndCancellations` și `dailyActivityReport` (scoase în migrarea `0005`).
   Fiecare administrator vede și schimbă doar preferințele lui (id-ul vine din token). O schimbare se scrie în jurnal
-  (`preferences_updated`, referința `U-{id}`); aceleași valori nu se mai scriu. Deocamdată preferințele doar se
-  păstrează. Raportul lunar (9.11) se trimite tuturor administratorilor, indiferent de preferințe.
+  (`preferences_updated`, referința `U-{id}`); aceleași valori nu se mai scriu. Raportul lunar (9.11) se trimite
+  tuturor administratorilor, indiferent de preferințe.
+- **Clopoțelul administratorilor** (doar în aplicație, nimic pe e-mail / SMS / push): administratorii activi cu
+  `inAppNotifications = true` primesc o notificare când un utilizator trimite o sesizare nouă (categoria
+  `facility_report_new`, „Sesizare nouă: {facilitate}”) și când o alertă către un utilizator trece în `failed` după
+  toate reîncercările (`delivery_failed`, o singură dată, ca intrarea „Notificare eșuată” din jurnal). Se citesc cu
+  aceleași rute `/notifications` ca utilizatorii; `action` este `open_admin_page`, cu `href` = pagina din frontend
+  (`/admin/sesizari?stare=noi`, respectiv `/admin/jurnal`). Aceste două categorii nu apar în matricea din
+  `/users/me/notification-preferences`. Logica este în `app/services/admin_notifications.py`.
 
 ### 9.10 Gradul de ocupare pe facilități și intervale (KAN-112)
 
@@ -852,4 +861,6 @@ Backend-ul îl respectă; diferențele sunt doar adăugiri sau lucruri încă ne
 - `GET /users/me` nu are `faculty`, `department`, `campus`, `mobileNumber` (nu există în baza de date).
 - Răspunsul `GET /auth/sso/callback` are în plus `redirectTo` (ruta cerută la autentificare).
 - Tipuri noi în `AuditEventType` și `NotificationCategory` (ex. `facility_created`, `report_status_changed`,
-  `report_update`): contractul are doar valorile inițiale.
+  `report_update`, `facility_report_new`, `delivery_failed`): contractul are doar valorile inițiale.
+- `AdminPreferences` are doar `inAppNotifications`: opțiunile pe e-mail din contract (`emailIncidentsAndCancellations`,
+  `dailyActivityReport`) au fost scoase, pentru că administratorii primesc doar notificări în aplicație.

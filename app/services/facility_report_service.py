@@ -51,6 +51,7 @@ from app.schemas.facility_report import (
     ReporterOut,
     ReportStatusTotals,
 )
+from app.services.admin_notifications import notify_admins
 from app.services.audit_service import AuditService
 from app.services.notification_delivery_service import NotificationDeliveryService
 
@@ -132,6 +133,14 @@ class FacilityReportService:
                 # Ora aplicației (aceeași cu cea a limitei de mai sus).
                 created_at=now,
             )
+        )
+        # Administratorii o văd imediat în clopoțel (doar în aplicație).
+        notify_admins(
+            self.db,
+            NotificationCategory.FACILITY_REPORT_NEW,
+            f"Sesizare nouă: {facility.name}",
+            f"{code(report)} · {user.first_name} {user.last_name}: "
+            f"„{excerpt(report.description, 120)}”",
         )
         self.db.commit()
         return self._reload(report.id)

@@ -9,16 +9,16 @@ from app.models.mixins import TimestampMixin
 # Valorile pentru un administrator care nu și-a salvat încă preferințele
 # (aceleași ca valorile implicite din DB).
 DEFAULT_ADMIN_PREFERENCES = {
-    "email_incidents_and_cancellations": True,
     "in_app_notifications": True,
-    "daily_activity_report": False,
 }
 
 
 class AdminPreferences(TimestampMixin, Base):
-    """Alertele operaționale alese de un administrator („Cont și preferințe”).
+    """Preferințele contului de administrator („Preferințe” din meniul contului).
 
-    Un rând per administrator, creat la prima salvare.
+    Un rând per administrator, creat la prima salvare. Opțiunile pe e-mail
+    (alerte pentru incidente și raportul zilnic) au fost scoase (migrarea 0005):
+    administratorii primesc doar notificări în aplicație.
     """
 
     __tablename__ = "admin_preferences"
@@ -26,11 +26,5 @@ class AdminPreferences(TimestampMixin, Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
-    # Alertele pe e-mail pentru incidente și anulări.
-    email_incidents_and_cancellations: Mapped[bool] = mapped_column(
-        server_default=text("true")
-    )
-    # Notificările în platformă.
+    # Notificările în platformă (clopoțelul din zona de administrare).
     in_app_notifications: Mapped[bool] = mapped_column(server_default=text("true"))
-    # Raportul zilnic de activitate.
-    daily_activity_report: Mapped[bool] = mapped_column(server_default=text("false"))

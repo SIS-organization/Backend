@@ -29,7 +29,7 @@ că cele două sunt identice.
 | `notification_preferences` | preferințele de notificare ale utilizatorilor |
 | `payments`, `refunds` | plățile rezervărilor și rambursările |
 | `audit_log` | jurnalul de acțiuni (se poate doar adăuga) |
-| `admin_preferences` | preferințele administratorilor |
+| `admin_preferences` | preferințele administratorilor (doar notificările în aplicație) |
 | `facility_ratings` | evaluările facilităților după rezervare (KAN-107, KAN-108) |
 | `facility_reports` | sesizările utilizatorilor, cu fotografie opțională (KAN-107, KAN-109) |
 | `monthly_report_emails` | trimiterile raportului lunar către administratori (KAN-113) |
@@ -197,8 +197,10 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
 - **Datele de pornire** nu fac parte din migrări: după `alembic upgrade head` pe o bază nouă se rulează
   `database/seed.sql`.
 - **Reviziile**: `0001` – schema inițială; `0002` – tabelele pentru evaluări și sesizări (KAN-107); `0003` –
-  valorile noi pentru notificările și jurnalul sesizărilor (KAN-109); `0004` – trimiterile raportului lunar (KAN-113).
-- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0005` creează fișierul migrării;
+  valorile noi pentru notificările și jurnalul sesizărilor (KAN-109); `0004` – trimiterile raportului lunar (KAN-113);
+  `0005` – notificările administratorilor doar în aplicație (scoate opțiunile pe e-mail din `admin_preferences`,
+  adaugă categoriile `facility_report_new` și `delivery_failed`).
+- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0006` creează fișierul migrării;
   aceeași schimbare se face și în `database/schema.sql`. `alembic revision --autogenerate` compară cu modelele
   SQLAlchemy, dar nu vede triggerele și funcțiile, deci o migrare generată se verifică de mână.
 - **Scripturile vechi din `database/migrations/`** (2026-11-19 … 2026-12-11) sunt incluse toate în revizia

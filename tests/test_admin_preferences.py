@@ -1,4 +1,8 @@
-"""KAN-83: preferințele contului de administrator (`/admin/me/preferences`)."""
+"""KAN-83: preferințele contului de administrator (`/admin/me/preferences`).
+
+Rămâne doar `inAppNotifications` (clopoțelul); opțiunile pe e-mail au fost scoase
+(migrarea 0005) și sunt acum câmpuri necunoscute (400).
+"""
 
 import pytest
 from sqlalchemy import func, select, text
@@ -14,16 +18,8 @@ from app.services import audit_service
 from tests.conftest import ADMIN, ANDREI, ELENA, VLAD, headers
 
 URL = "/v1/admin/me/preferences"
-DEFAULTS = {
-    "emailIncidentsAndCancellations": True,
-    "inAppNotifications": True,
-    "dailyActivityReport": False,
-}
-CHANGED = {
-    "emailIncidentsAndCancellations": False,
-    "inAppNotifications": True,
-    "dailyActivityReport": True,
-}
+DEFAULTS = {"inAppNotifications": True}
+CHANGED = {"inAppNotifications": False}
 
 
 def get(client, user=ADMIN):
@@ -62,8 +58,7 @@ def test_save_and_reload(client, db):
     assert response.json() == CHANGED
     assert get(client).json() == CHANGED
     saved = db.get(AdminPreferences, ADMIN)
-    assert saved.email_incidents_and_cancellations is False
-    assert saved.daily_activity_report is True
+    assert saved.in_app_notifications is False
 
 
 def test_change_is_logged(client, db):
@@ -73,10 +68,7 @@ def test_change_is_logged(client, db):
     assert entry.target_user_id == ADMIN
     assert entry.reference == f"U-{ADMIN}"
     assert (entry.title, entry.result) == ("Preferințe actualizate", "Salvate")
-    assert entry.description == (
-        "E-mail pentru incidente și anulări: activ → oprit; "
-        "Raport zilnic de activitate: oprit → activ"
-    )
+    assert entry.description == "Notificări în platformă: activ → oprit"
 
 
 def test_same_values_are_not_logged(client, db):
@@ -90,11 +82,13 @@ def test_same_values_are_not_logged(client, db):
     "payload",
     [
         {},
-        {"emailIncidentsAndCancellations": True, "inAppNotifications": True},
-        {**DEFAULTS, "dailyActivityReport": "true"},
-        {**DEFAULTS, "dailyActivityReport": 1},
-        {**DEFAULTS, "dailyActivityReport": None},
+        {"inAppNotifications": "true"},
+        {"inAppNotifications": 1},
+        {"inAppNotifications": None},
         {**DEFAULTS, "userId": 3},
+        # Vechile opțiuni pe e-mail nu mai există.
+        {**DEFAULTS, "emailIncidentsAndCancellations": True},
+        {**DEFAULTS, "dailyActivityReport": False},
     ],
 )
 def test_invalid_body_is_400(client, db, payload):

@@ -18,7 +18,10 @@ router = APIRouter(prefix="/me", tags=["Admin – Preferințe"])
     "/preferences",
     response_model=AdminPreferencesOut,
     summary="Preferințele contului de administrator",
-    description="Până la prima salvare: `true`, `true`, `false`.",
+    description=(
+        "Doar `inAppNotifications` (notificările din clopoțel; implicit `true`). "
+        "Opțiunile pe e-mail din Swagger au fost scoase."
+    ),
 )
 def get_preferences(admin: CurrentUser, db: DbSession) -> AdminPreferencesOut:
     return AdminPreferencesService(db).get(admin)
@@ -29,9 +32,9 @@ def get_preferences(admin: CurrentUser, db: DbSession) -> AdminPreferencesOut:
     response_model=AdminPreferencesOut,
     summary="Salvează preferințele administratorului",
     description=(
-        "Toate cele trei opțiuni sunt obligatorii, doar `true` / `false`; câmpurile "
-        "necunoscute → 400. O schimbare se înregistrează în jurnal "
-        "(`preferences_updated`)."
+        "`inAppNotifications` este obligatoriu, doar `true` / `false`; câmpurile "
+        "necunoscute (inclusiv vechile opțiuni pe e-mail) → 400. O schimbare se "
+        "înregistrează în jurnal (`preferences_updated`)."
     ),
 )
 def update_preferences(
