@@ -2,7 +2,8 @@
 
 Testele rulează pe un PostgreSQL real (aplicația folosește tipuri enum și
 triggere PostgreSQL), într-o bază de date separată al cărei nume se termină în
-`_test`. Schema și datele de test se creează din `database/*.sql`.
+`_test`. Schema se creează cu migrările Alembic (`alembic upgrade head`, ca la
+o instalare nouă; KAN-88), iar datele de test din `database/seed.sql`.
 """
 
 import os
@@ -54,9 +55,11 @@ os.environ["NOTIFICATION_WORKER_ENABLED"] = "false"
 # testele nu trimit nimic real; cele pentru SMTP folosesc un server fals.
 os.environ["EMAIL_MODE"] = "simulated"
 
+from alembic import command as alembic_command  # noqa: E402
+from alembic.config import Config as AlembicConfig  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.core.database import SessionLocal  # noqa: E402
+from app.core.database import SessionLocal, engine  # noqa: E402
 from app.core.security import create_access_token  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Booking, BookingStatus, UserRole  # noqa: E402
@@ -69,9 +72,19 @@ FAKE_NOW = datetime(2030, 1, 7, 9, 0)
 def database_schema():
     """Creează tabelele și datele de test o singură dată pe rulare."""
     dsn = TEST_URL.replace("postgresql+psycopg://", "postgresql://")
+    # Baza de test pornește goală la fiecare rulare (numele ei se termină
+    # obligatoriu cu `_test`, verificat mai sus): schema `public` se recreează.
     with psycopg.connect(dsn, autocommit=True) as conn:
-        for script in ("schema.sql", "seed.sql"):
-            conn.execute((ROOT / "database" / script).read_text(encoding="utf-8"))
+        conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    # Structura: migrările Alembic, exact ca pe o bază nouă de dezvoltare.
+    config = AlembicConfig(str(ROOT / "alembic.ini"))
+    config.attributes["configure_logger"] = False
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        alembic_command.upgrade(config, "head")
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute((ROOT / "database" / "seed.sql").read_text(encoding="utf-8"))
         # Copia facilităților din seed: `clean_bookings` le readuce la aceste valori
         # după testele care le modifică (KAN-82).
         # Testele vechi rezervă gratuit (fără plată): prețurile din seed sunt 0.

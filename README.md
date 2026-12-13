@@ -28,7 +28,7 @@ Aplicația de bază cu **operații CRUD pentru entitatea `Booking`**.
    ```
    alembic upgrade head
    ```
-   Comanda creează toate tabelele (migrările Alembic, vezi „Migrări Alembic (KAN-15)”). Apoi, în pgAdmin ->
+   Comanda creează toate tabelele (migrările Alembic, vezi „Migrări Alembic (KAN-15, KAN-88)”). Apoi, în pgAdmin ->
    *Query Tool*, rulează `database/seed.sql` (utilizatorii și facilitățile de pornire).
    Varianta veche încă merge: `database/schema.sql` și apoi `database/seed.sql`, în *Query Tool*; după ea
    rulează o dată `alembic stamp 0001`, ca Alembic să știe că baza este la zi.
@@ -47,7 +47,8 @@ Aplicația de bază cu **operații CRUD pentru entitatea `Booking`**.
 ## Teste
 
 Rulează pe un PostgreSQL real, într-o bază separată. Creează în pgAdmin baza goală
-`db_campus_sports_test` (schema și datele se creează automat din `database/*.sql`), apoi:
+`db_campus_sports_test` (la fiecare rulare se golește și se recreează automat: structura cu migrările
+Alembic, datele din `database/seed.sql`), apoi:
 
 ```
 pytest
@@ -683,7 +684,7 @@ pentru orice scriere: cereri simultane, scripturi sau modificări din pgAdmin.
 Bază de date existentă: rulează `database/migrations/2026-12-11_booking_capacity.sql`. Fișierul conține la final
 și o interogare (comentată) care arată rezervările existente care depășesc deja capacitatea.
 
-### Migrări Alembic (KAN-15)
+### Migrări Alembic (KAN-15, KAN-88)
 
 Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic.ini`, migrările în
 `database/alembic/versions/`. Adresa bazei se citește din `DATABASE_URL` (fișierul `.env`), nu din
@@ -710,10 +711,22 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
 - **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0002` creează fișierul migrării;
   aceeași schimbare se face și în `database/schema.sql`. `alembic revision --autogenerate` compară cu modelele
   SQLAlchemy, dar nu vede triggerele și funcțiile, deci o migrare generată se verifică de mână.
-- Testele (`tests/test_alembic.py`) aplică migrările pe baza de test, într-o schemă separată și într-o
-  tranzacție anulată la final, și verifică faptul că rezultatul are exact aceleași coloane, tipuri enumerate,
-  constrângeri, indexuri, triggere și funcții ca `schema.sql`, că a doua rulare nu schimbă nimic, că
-  `seed.sql` se încarcă pe ea și că o bază cu tabele este refuzată fără nicio modificare.
+- **Scripturile vechi din `database/migrations/`** (2026-11-19 … 2026-12-11) sunt incluse toate în revizia
+  `0001`: ea creează direct structura la care ajungi după rularea lor, deci pe o bază nouă nu mai trebuie
+  rulate. Rămân în proiect doar pentru bazele create înainte de Alembic: se rulează cele care lipsesc, apoi
+  `alembic stamp 0001`. În acest folder **nu se mai adaugă scripturi noi**; orice schimbare de structură este
+  de acum o migrare Alembic (`0002`, `0003` …).
+- **Testele rulează pe o bază creată de Alembic** (KAN-88): la fiecare rulare `pytest`, baza `_test` se golește
+  și se recreează cu `alembic upgrade head`, apoi cu `seed.sql`, ca la o instalare nouă. Dacă o migrare are o
+  greșeală, testele pică imediat.
+- `tests/test_alembic.py` mai verifică:
+  - migrările, rulate într-o schemă separată, dau exact aceleași coloane, tipuri enumerate, constrângeri,
+    indexuri, triggere și funcții ca `schema.sql` (rulat în altă schemă). Dacă cineva schimbă `schema.sql`
+    fără o migrare Alembic (sau invers), testul pică și spune unde e diferența;
+  - a doua rulare nu schimbă nimic, `seed.sql` se încarcă pe schema creată, o bază cu tabele create fără
+    Alembic este refuzată fără nicio modificare, revenirea sub `0001` este refuzată;
+  - `alembic.ini` nu are diacritice (pe Windows ar da `UnicodeDecodeError`).
+  Totul rulează într-o tranzacție anulată la final, deci nu rămâne nimic în urmă.
 
 ### Plata rezervărilor (utilizatori)
 
