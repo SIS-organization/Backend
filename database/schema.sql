@@ -84,12 +84,17 @@ CREATE TABLE users (
     email         varchar(100) NOT NULL UNIQUE,
     first_name    varchar(50)  NOT NULL,
     last_name     varchar(50)  NOT NULL,
-    password_hash varchar(255) NOT NULL,
+    password_hash varchar(255) NOT NULL,  -- hash scrypt sau marcaj pentru conturile doar SSO
     role          user_role    NOT NULL,
     access_status access_status NOT NULL DEFAULT 'active',  -- KAN-81
     last_login_at timestamp,                                 -- ultima autentificare
     created_at    timestamp    NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
-    updated_at    timestamp    NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest')
+    updated_at    timestamp    NOT NULL DEFAULT (now() AT TIME ZONE 'Europe/Bucharest'),
+    -- Autentificarea cu e-mail și parolă (migrarea 0007): încercările greșite
+    -- consecutive și blocarea temporară după prea multe.
+    failed_login_attempts integer NOT NULL DEFAULT 0,
+    login_locked_until    timestamp,
+    CONSTRAINT ck_users_failed_logins CHECK (failed_login_attempts >= 0)
 );
 
 -- ---------- facilities ----------

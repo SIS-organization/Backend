@@ -32,6 +32,9 @@ PUBLIC = {
     # Reînnoirea se face tocmai când token-ul de acces a expirat; cere token-ul
     # de reînnoire în corp.
     ("POST", "/v1/auth/refresh"),
+    # Contul USV cu e-mail și parolă (pagina „Cont USV” din frontend).
+    ("POST", "/v1/auth/register"),
+    ("POST", "/v1/auth/login"),
     ("GET", "/v1/sports"),
     ("GET", "/v1/amenities"),
     ("GET", "/v1/rules"),

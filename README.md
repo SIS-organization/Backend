@@ -106,8 +106,12 @@ SSO-ul real al universității nu este disponibil, așa că în dezvoltare se fo
 4. În Swagger apasă **Authorize** și lipește token-ul. Token-ul este valabil 60 de minute; cu `refreshToken`
    din același răspuns, `POST /v1/auth/refresh` dă unul nou, iar `POST /v1/auth/logout` încheie sesiunea.
 
-Toate endpoint-urile cer token, în afară de `/health`, `/auth/sso/*`, `/auth/refresh`, `/sports`, `/amenities` și
-`/rules`. Zona `/admin/*` este doar pentru administratori. Detalii: [docs/api.md](docs/api.md#2-autentificare-și-roluri).
+Studenții și cadrele didactice își pot crea și un cont cu e-mail și parolă (`POST /v1/auth/register`, apoi
+`POST /v1/auth/login`), folosit de pagina „Cont USV” din frontend; administratorii intră doar prin SSO. Pentru
+frontend, în `.env.local`: `VITE_API_BASE_URL=http://localhost:8000/v1`.
+
+Toate endpoint-urile cer token, în afară de `/health`, `/auth/sso/*`, `/auth/register`, `/auth/login`,
+`/auth/refresh`, `/sports`, `/amenities` și `/rules`. Zona `/admin/*` este doar pentru administratori. Detalii: [docs/api.md](docs/api.md#2-autentificare-și-roluri).
 
 ## Configurare
 
@@ -134,7 +138,7 @@ Structura este versionată cu **Alembic**; comenzile se rulează din folderul pr
 |---|---|
 | `alembic upgrade head` | aduce baza la zi (pe o bază goală creează toată structura) |
 | `alembic current` | arată revizia bazei (`… (head)` = la zi) |
-| `alembic revision -m "descriere" --rev-id 0007` | creează o migrare nouă |
+| `alembic revision -m "descriere" --rev-id 0008` | creează o migrare nouă |
 
 Tabelele, regulile garantate de PostgreSQL, datele de pornire și aducerea la zi a unei baze mai vechi:
 [docs/baza-de-date.md](docs/baza-de-date.md).
@@ -221,7 +225,7 @@ Principii urmate peste tot:
 
 ### O schimbare în baza de date
 
-1. `alembic revision -m "descriere" --rev-id 0007` și scrie migrarea (SQL-ul poate sta în `database/alembic/sql/`);
+1. `alembic revision -m "descriere" --rev-id 0008` și scrie migrarea (SQL-ul poate sta în `database/alembic/sql/`);
 2. aceeași schimbare în `database/schema.sql` și în modelul din `app/models/`;
 3. `alembic upgrade head`, apoi `pytest`: `tests/test_alembic.py` pică dacă migrarea și `schema.sql` diferă.
 
