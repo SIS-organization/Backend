@@ -121,8 +121,6 @@ Fiecare cerere trece prin `get_current_user` (`app/routers/dependencies.py`), ca
 | PATCH | `/users/me` | schimbă `firstName` și / sau `lastName` (rolul și e-mailul nu se schimbă) |
 | GET | `/users/me/quota?month=YYYY-MM` | rezervările lunii la preț redus (`Quota`, cu `nextPriceTier`) |
 | GET / PUT | `/users/me/notification-preferences` | preferințele de notificare (secțiunea 7) |
-| POST | `/users/me/push-devices` | înregistrează un dispozitiv pentru notificări push (secțiunea 7) |
-| DELETE | `/users/me/push-devices/{id}` | elimină un dispozitiv (`204`) |
 
 ## 3. Facilități și disponibilitate
 
@@ -309,20 +307,6 @@ NOTIFICATION_NOT_FOUND` ca una inexistentă.
   `open_booking` („Vezi rezervarea”, `href` = `/bookings/{id}`); la notificările administratorilor –
   `open_admin_page` (`href` = pagina din zona de administrare a frontendului, vezi 9.9); altfel `null`.
 - O notificare deja citită își păstrează momentul primei citiri; `read-all` atinge doar notificările utilizatorului.
-
-### Dispozitivele pentru notificări push
-
-`POST /users/me/push-devices` cu `{"token": "…", "platform": "web" | "android" | "ios"}` înregistrează dispozitivul
-(`201`, cu `{id, platform, createdAt, lastSeenAt}`; token-ul nu se trimite înapoi). `DELETE
-/users/me/push-devices/{id}` îl elimină (`204`; un dispozitiv al altcuiva sau inexistent → `404`).
-
-- `token` este identificatorul dat de serviciul de push (FCM, APNs sau abonamentul Web Push): 1–4096 caractere,
-  fără caractere de control. Corpul nu acceptă alte câmpuri (`400`).
-- Același token trimis din nou actualizează înregistrarea; dacă era al altui cont (alt utilizator pe același
-  telefon), trece la contul curent, ca notificările unui cont să nu ajungă la altul.
-- Cel mult 20 de dispozitive per utilizator; la depășire se șterge cel înregistrat cel mai demult.
-- Backend-ul doar **păstrează** dispozitivele (`push_devices`): trimiterea efectivă are nevoie de un serviciu de
-  push și de cheile lui, care nu sunt configurate în proiect.
 
 ### Preferințele de notificare (KAN-52)
 
@@ -925,7 +909,8 @@ Backend-ul îl respectă; diferențele sunt doar adăugiri sau lucruri încă ne
 | Rapoarte | `GET /admin/reports/occupancy` (KAN-112), `GET /admin/reports/monthly`, `POST /admin/reports/monthly/send-now` (KAN-113) |
 | Activități USV | `POST /admin/activities/import/preview`, `POST /admin/activities/import` (KAN-106) |
 
-**Din contract, încă neimplementate**: `/auth/external/*` (contul pentru public extern, KAN-20).
+**Din contract, neimplementate**: `/auth/external/*` (contul pentru public extern, KAN-20) și
+`/users/me/push-devices` (înregistrarea dispozitivelor pentru notificări push, care nu sunt folosite în proiect).
 
 **Alte diferențe**:
 
@@ -938,7 +923,6 @@ Backend-ul îl respectă; diferențele sunt doar adăugiri sau lucruri încă ne
 - Lista de așteptare nu are statusul intermediar `awaiting_transfer`: acceptarea se face într-o singură tranzacție.
 - `GET /users/me` nu are `faculty`, `department`, `campus`, `mobileNumber` (nu există în baza de date).
 - Răspunsul `GET /auth/sso/callback` are în plus `redirectTo` (ruta cerută la autentificare).
-- `POST /users/me/push-devices` întoarce dispozitivul creat (`id`, necesar la ștergere); contractul nu are corp la `201`.
 - `GET /rules` are reguli și pentru plată și lista de așteptare; `reminderLeadHours` este 2 (setarea
   `REMINDER_LEAD_MINUTES`), nu 24 ca în exemplul din contract.
 - Tipuri noi în `AuditEventType` și `NotificationCategory` (ex. `facility_created`, `report_status_changed`,

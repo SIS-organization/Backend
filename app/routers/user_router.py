@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Response, status
+from fastapi import APIRouter, Query
 
 from app.core.exceptions import NotFoundError
 from app.core.time import now_local
@@ -13,12 +13,10 @@ from app.schemas.notification_preferences import (
     NotificationPreferencesOut,
     NotificationPreferencesUpdate,
 )
-from app.schemas.push_device import PushDeviceIn, PushDeviceOut
 from app.schemas.user import UserOut, UserUpdate
 from app.services.notification_preferences_service import (
     NotificationPreferencesService,
 )
-from app.services.push_device_service import PushDeviceService
 from app.services.quota_service import monthly_quota
 from app.services.user_service import UserService
 
@@ -94,41 +92,3 @@ def update_notification_preferences(
 ) -> NotificationPreferencesOut:
     """Salvează comutatoarele și categoriile trimise."""
     return NotificationPreferencesService(db).update(user, body)
-
-
-# ---------- Dispozitivele pentru notificări push ----------
-@router.post(
-    "/me/push-devices",
-    response_model=PushDeviceOut,
-    status_code=status.HTTP_201_CREATED,
-    tags=["Users", "Notifications"],
-    summary="Înregistrează un dispozitiv pentru notificări push",
-    description=(
-        "`token` este identificatorul dat de serviciul de push, `platform` este "
-        "`web`, `android` sau `ios`. Același token trimis din nou actualizează "
-        "înregistrarea (și o mută la contul curent). Răspunsul are `id`-ul "
-        "folosit la ștergere; token-ul nu se trimite înapoi."
-    ),
-)
-def register_push_device(
-    body: PushDeviceIn, user: CurrentUser, db: DbSession
-) -> PushDeviceOut:
-    device = PushDeviceService(db).register(user, body)
-    return PushDeviceOut.model_validate(device)
-
-
-@router.delete(
-    "/me/push-devices/{device_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    response_class=Response,
-    tags=["Users", "Notifications"],
-    summary="Elimină un dispozitiv push",
-    responses={404: {"description": "Dispozitivul nu există sau este al altcuiva."}},
-)
-def unregister_push_device(
-    device_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
-    user: CurrentUser,
-    db: DbSession,
-) -> Response:
-    PushDeviceService(db).remove(user, device_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)

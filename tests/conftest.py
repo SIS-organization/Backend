@@ -110,7 +110,7 @@ def clean_bookings():
                 "notification_preferences, audit_log, "
                 "notifications, "
                 "waitlist_entries, bookings, blocked_slots, incidents, "
-                "university_activities, auth_sessions, push_devices "
+                "university_activities, auth_sessions "
                 "RESTART IDENTITY CASCADE"
             )
         )

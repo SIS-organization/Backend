@@ -34,7 +34,6 @@ from app.models.notification import Notification
 from app.models.notification_delivery import NotificationDelivery
 from app.models.notification_preferences import NotificationPreferences
 from app.models.payment import Payment, Refund
-from app.models.push_device import PushDevice
 from app.models.university_activity import UniversityActivity
 from app.models.user import User
 from app.models.waitlist_entry import WaitlistEntry
@@ -66,7 +65,6 @@ __all__ = [
     "NotificationDelivery",
     "NotificationPreferences",
     "Payment",
-    "PushDevice",
     "PaymentStatus",
     "PriceTier",
     "RecurrenceFrequency",
