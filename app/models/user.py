@@ -1,10 +1,12 @@
 """Modelul (tabela) `users`."""
 
-from sqlalchemy import String
+from datetime import datetime
+
+from sqlalchemy import DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
-from app.models.enums import UserRole, pg_enum
+from app.models.enums import AccessStatus, UserRole, pg_enum
 from app.models.mixins import TimestampMixin
 
 
@@ -19,3 +21,13 @@ class User(TimestampMixin, Base):
     last_name: Mapped[str] = mapped_column(String(50))
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[UserRole] = mapped_column(pg_enum(UserRole, "user_role"))
+    # KAN-81: un cont suspendat nu se mai poate autentifica și nu mai poate
+    # folosi niciun endpoint (403 ACCOUNT_SUSPENDED).
+    access_status: Mapped[AccessStatus] = mapped_column(
+        pg_enum(AccessStatus, "access_status"), default=AccessStatus.ACTIVE
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"

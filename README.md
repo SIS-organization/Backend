@@ -1,206 +1,247 @@
-# ProiectIP-Echipa2_Campus-Sports-Booking-Backend
+# USV Sport – Backend
 
-Backend pentru rezervarea facilităților sportive USV (FastAPI + PostgreSQL).
-Aplicația de bază cu **operații CRUD pentru entitatea `Booking`**.
+API-ul aplicației **Campus Sports Booking** (proiect IP, Echipa 2): rezervarea facilităților sportive din
+campusul Universității „Ștefan cel Mare” din Suceava. Construit cu **FastAPI** și **PostgreSQL**.
 
-## Cerințe
+**Ce oferă:**
 
-- Python 3.10+
-- PostgreSQL 16 + pgAdmin 4
+- autentificare cu SSO-ul universității (simulat în dezvoltare) și roluri: student, cadru didactic, public extern,
+  administrator;
+- catalogul facilităților, calendarul de disponibilitate și rezervări de câte o oră, cu plată și chitanță;
+- lista de așteptare cu oferte automate, notificări în aplicație și pe e-mail, remindere;
+- evaluări ale facilităților și sesizări (cu fotografie);
+- zona de administrare: facilități, orarul universitar (inclusiv import din CSV), închideri de mentenanță,
+  utilizatori, plăți, rapoarte (PDF / Excel), gradul de ocupare, raport lunar pe e-mail, jurnal de acțiuni.
 
-## Pornire (Windows / PyCharm)
+## Cuprins
 
-1. **Mediu virtual și pachete**
-   ```
+- [Tehnologii](#tehnologii)
+- [Pornire rapidă](#pornire-rapidă)
+- [Autentificare pentru testare](#autentificare-pentru-testare)
+- [Configurare](#configurare)
+- [Baza de date](#baza-de-date)
+- [Teste și calitatea codului](#teste-și-calitatea-codului)
+- [Arhitectura](#arhitectura)
+- [Documentație](#documentație)
+- [Ghid pentru dezvoltare](#ghid-pentru-dezvoltare)
+- [Depanare](#depanare)
+
+## Tehnologii
+
+| Zonă | Ce folosim |
+|---|---|
+| Limbaj | Python 3.10+ |
+| Framework web | FastAPI, Uvicorn |
+| Bază de date | PostgreSQL 16, SQLAlchemy 2, psycopg 3 |
+| Migrări | Alembic |
+| Validare | Pydantic 2 |
+| Autentificare | JWT (PyJWT), OpenID Connect cu PKCE |
+| Fișiere | openpyxl (Excel), fpdf2 (PDF) |
+| Monitorizare | loguri JSON, Sentry (opțional) |
+| Teste și stil | pytest, ruff |
+| Rulare | Docker Compose (opțional) |
+
+## Pornire rapidă
+
+### Varianta A: Docker (cel mai simplu)
+
+Ai nevoie doar de [Docker Desktop](https://www.docker.com/products/docker-desktop/). Pornește tot proiectul
+(backend, frontend, PostgreSQL, Mailpit) cu datele de test:
+
+```bash
+copy .env.example .env        # Windows; apoi completează JWT_SECRET (vezi „Configurare”)
+docker compose up --build
+```
+
+| Serviciu | Adresă |
+|---|---|
+| API (Swagger) | <http://localhost:8000/docs> |
+| Frontend | <http://localhost:5173> |
+| E-mailuri (Mailpit) | <http://localhost:8025> |
+| PostgreSQL | `localhost:5434`, utilizator `postgres` |
+
+Detalii: [docs/operare.md](docs/operare.md#docker-compose).
+
+### Varianta B: local (Windows / PyCharm)
+
+Ai nevoie de Python 3.10+ și PostgreSQL 16 (cu pgAdmin 4).
+
+1. **Mediul virtual și pachetele** (în terminalul din PyCharm, în folderul proiectului):
+
+   ```bash
    python -m venv .venv
    .venv\Scripts\activate
    pip install -r requirements-dev.txt
    ```
-2. **Baza de date** — în pgAdmin creează baza `db_campus_sports`, apoi în *Query Tool* rulează,
-   pe rând, `database/schema.sql` și `database/seed.sql`.
-   Dacă ai deja baza creată și vrei să păstrezi datele, rulează doar scripturile din
-   `database/migrations/` (de exemplu `2026-11-19_booking_cancellation.sql`, care adaugă
-   motivul și autorul anulării).
-3. **Configurare** — copiază `.env.example` ca `.env`, pune parola ta de PostgreSQL și
-   o cheie secretă pentru JWT (**obligatorie**, minim 32 de caractere; fără ea aplicația nu pornește):
+
+2. **Configurarea**: copiază `.env.example` ca `.env` și completează `DATABASE_URL` (parola ta de PostgreSQL) și
+   `JWT_SECRET` (vezi [Configurare](#configurare)).
+
+3. **Baza de date**: în pgAdmin creează baza goală `db_campus_sports`, apoi:
+
+   ```bash
+   alembic upgrade head
    ```
-   python -c "import secrets; print(secrets.token_urlsafe(48))"
-   ```
-   Rezultatul îl pui în `.env` la `JWT_SECRET=`. Cheia nu se urcă pe GitHub și e diferită pe fiecare mediu.
-   După un `git pull`, rulează `pip install -r requirements-dev.txt` (a apărut PyJWT).
-4. **Pornire server**
-   ```
+
+   și rulează `database/seed.sql` în pgAdmin → *Query Tool* (conturile și facilitățile de test).
+
+4. **Serverul**:
+
+   ```bash
    uvicorn app.main:app --reload
    ```
-   Documentația interactivă (Swagger UI): http://localhost:8000/docs
 
-## Teste
+   Swagger UI: <http://localhost:8000/docs>. Verificare rapidă: <http://localhost:8000/v1/health>.
 
-Rulează pe un PostgreSQL real, într-o bază separată. Creează în pgAdmin baza goală
-`db_campus_sports_test` (schema și datele se creează automat din `database/*.sql`), apoi:
+După un `git pull`, rulează din nou `pip install -r requirements-dev.txt` și `alembic upgrade head`.
 
-```
-pytest
-```
+## Autentificare pentru testare
 
-Verificarea stilului (PEP 8): `ruff check .` și `ruff format --check .`
+SSO-ul real al universității nu este disponibil, așa că în dezvoltare se folosește un **furnizor simulat**
+(`SSO_MODE=mock`), cu același flux.
 
-## API (prefix `/v1`)
+1. Deschide în browser <http://localhost:8000/v1/auth/sso/login>.
+2. Alege un cont (student, cadru didactic, administrator etc.).
+3. Copiază `accessToken` din răspunsul JSON.
+4. În Swagger apasă **Authorize** și lipește token-ul. Token-ul este valabil 60 de minute; cu `refreshToken`
+   din același răspuns, `POST /v1/auth/refresh` dă unul nou, iar `POST /v1/auth/logout` încheie sesiunea.
 
-Toate endpoint-urile cer antetul `Authorization: Bearer <JWT>`, **în afară de** `/health` și `/auth/sso/*`
-(publice). Fără token valid răspunsul este `401`; cu token valid, dar fără rolul potrivit, `403`
-(vezi „Protejarea endpoint-urilor după rol”).
+Toate endpoint-urile cer token, în afară de `/health`, `/auth/sso/*`, `/auth/refresh`, `/sports`, `/amenities` și
+`/rules`. Zona `/admin/*` este doar pentru administratori. Detalii: [docs/api.md](docs/api.md#2-autentificare-și-roluri).
 
-**Cum obții un JWT ca să testezi:** deschide `http://localhost:8000/v1/auth/sso/login`, alege un cont
-(student, cadru didactic sau administrator) și copiază `accessToken` din JSON. În Swagger UI
-(`/docs`) apasă **Authorize** și lipește token-ul. Token-ul expiră în 60 de minute.
+## Configurare
 
-| Metodă | Cale | Descriere |
+Setările se citesc din fișierul `.env` (model: [.env.example](.env.example)). **`.env` nu se urcă pe GitHub.**
+
+| Variabilă | Obligatorie | Ce face |
 |---|---|---|
-| GET | `/health` | Starea aplicației și a bazei de date (public) |
-| GET | `/auth/sso/login?redirectTo=/facilitati` | Pornește autentificarea SSO: redirect 302 către furnizorul SSO (public) |
-| GET | `/auth/sso/callback?code=&state=` | Încheie autentificarea: utilizatorul local cu rolul corect + JWT (public) |
-| GET | `/facilities?q=&sport=&amenities=&date=&includeUnavailable=&page=&pageSize=` | Catalogul de facilități, cu filtre, stare și „următorul interval liber" |
-| GET | `/facilities/{id}/availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Calendarul pe zile și ore (`free`, `booked`, `university_course`, `university_event`, `maintenance`, `past`, `closed`); implicit 7 zile de azi, maximum 14 |
-| POST | `/bookings` | Creează rezervare (201, antet `Location`) |
-| GET | `/bookings?scope=upcoming\|history\|all&status=&facilityId=&page=1&pageSize=20` | Rezervările mele |
-| GET | `/bookings/{id}` | Detalii rezervare |
-| PATCH | `/bookings/{id}` | Mută rezervarea în alt interval (nu e în Swagger) |
-| POST | `/bookings/{id}/cancel` | Anulează rezervarea (rămâne în istoric) și oferă locul listei de așteptare; răspuns `{booking, quotaRestored, waitlistNotified}` |
-| GET | `/waitlist?status=` | Intrările mele pe lista de așteptare (cu `position`) |
-| POST | `/waitlist` | Intră pe lista de așteptare a unui interval ocupat (201); `replaceBookingId` opțional = mutare |
-| GET | `/waitlist/{id}` | Detaliile unei intrări |
-| DELETE | `/waitlist/{id}` | Ieși de pe listă (204); dacă aveai o ofertă, trece la următorul |
-| POST | `/waitlist/{id}/accept` | Acceptă oferta: rezervarea nouă o înlocuiește pe cea veche (200, `Booking`) |
-| POST | `/waitlist/{id}/decline` | Refuză oferta („Păstrez ora”): oferta trece la următorul (204) |
-| GET | `/users/me` | Profilul utilizatorului curent |
-| PATCH | `/users/me` | Actualizează `firstName` și/sau `lastName` (rolul și e-mailul nu se schimbă) |
-| orice | `/admin/*` | Doar administratori: `401` fără autentificare, `403` pentru ceilalți (încă fără endpoint-uri, vezi mai jos) |
+| `DATABASE_URL` | da | conexiunea la PostgreSQL, ex. `postgresql+psycopg://postgres:PAROLA@localhost:5432/db_campus_sports` |
+| `JWT_SECRET` | da | cheia JWT, minim 32 de caractere; generare: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `TEST_DATABASE_URL` | nu | baza testelor (implicit: numele din `DATABASE_URL` + `_test`) |
+| `EMAIL_MODE`, `SMTP_*` | nu | trimiterea reală a e-mailurilor (implicit simulată); vezi [docs/operare.md](docs/operare.md#e-mail) |
+| `LOG_FORMAT`, `LOG_LEVEL` | nu | logurile: `json` (implicit) sau `text` (lizibil în PyCharm) |
+| `SENTRY_DSN` | nu | monitorizarea erorilor în Sentry (implicit oprită) |
+| `FRONTEND_URL` | nu | adresa frontend-ului, pentru linkurile din e-mailuri |
 
-Exemplu de creare:
+Restul setărilor (timpul de plată, reîncercările, procesul din fundal, SSO, Docker) au valori implicite potrivite și
+sunt descrise în `.env.example`.
 
-```json
-POST /v1/bookings        (antet: Authorization: Bearer <JWT>)
-{ "facilityId": 3, "startTime": "2030-01-08T10:00:00+02:00", "endTime": "2030-01-08T11:00:00+02:00" }
+## Baza de date
+
+Structura este versionată cu **Alembic**; comenzile se rulează din folderul proiectului:
+
+| Comandă | Ce face |
+|---|---|
+| `alembic upgrade head` | aduce baza la zi (pe o bază goală creează toată structura) |
+| `alembic current` | arată revizia bazei (`… (head)` = la zi) |
+| `alembic revision -m "descriere" --rev-id 0007` | creează o migrare nouă |
+
+Tabelele, regulile garantate de PostgreSQL, datele de pornire și aducerea la zi a unei baze mai vechi:
+[docs/baza-de-date.md](docs/baza-de-date.md).
+
+## Teste și calitatea codului
+
+Testele rulează pe un PostgreSQL real, într-o bază separată. Creează o dată în pgAdmin baza goală
+`db_campus_sports_test`; la fiecare rulare ea se golește și se recreează automat (migrările Alembic + `seed.sql`).
+
+```bash
+pytest                    # toate testele
+pytest tests/test_ratings.py -q
+ruff check .              # erori și stil (PEP 8)
+ruff format --check .     # formatarea
 ```
 
-### Autentificare cu SSO (KAN-19)
+Testele folosesc un „acum” fix (luni, 7 ianuarie 2030, 09:00), deci rezultatele nu depind de ziua rulării.
+Testele nu trimit e-mailuri și nu contactează servicii externe.
 
-Fluxul este OpenID Connect, *Authorization Code + PKCE*, ca în Swagger:
+## Arhitectura
 
-1. `GET /auth/sso/login` generează un `state` semnat și `code_challenge` (PKCE) și redirecționează (302) la SSO.
-2. SSO autentifică utilizatorul și îl trimite la `SSO_REDIRECT_URI` cu `code` și `state`.
-3. `GET /auth/sso/callback` verifică `state`, schimbă `code` pe identitate (cu PKCE), creează sau actualizează
-   utilizatorul local și întoarce `{accessToken, refreshToken, tokenType, expiresIn, user}`.
+Fiecare cerere trece prin aceleași straturi:
 
-**SSO-ul real al universității nu este disponibil**, deci se folosește un furnizor **simulat** (`SSO_MODE=mock`, implicit),
-cu același flux și aceeași logică de roluri. Încearcă-l: deschide în browser
-`http://localhost:8000/v1/auth/sso/login`, alege un cont din lista „universității” și vei vedea JSON-ul cu `user.role` și
-JWT-ul. Conturile simulate acoperă: student existent și student nou (contul se creează la prima autentificare),
-cadru didactic, administrator, cont dezactivat (403) și cont fără afiliere USV (403). Furnizorul simulat este
-pentru dezvoltare și demo, nu pentru producție; când universitatea oferă datele de conectare, se adaugă un
-furnizor OIDC în `app/services/sso/` (restul codului rămâne neschimbat).
-
-**Rolul** se recunoaște din identitatea instituțională (`app/services/sso/roles.py`): afilierea trimisă de SSO
-(`faculty`/`employee`/`staff` → cadru didactic, `student` → student), iar dacă lipsește, domeniul e-mailului
-(`@student.usv.ro` → student, `@usv.ro` → cadru didactic). Altfel contul nu este eligibil (403
-`ACCOUNT_NOT_ELIGIBLE`). Rolul `administrator` nu se atribuie niciodată automat: îl păstrează doar conturile marcate
-astfel în baza de date.
-
-**JWT**: semnat HS256 cu `JWT_SECRET`; claim-uri `sub` (id utilizator), `role`, `exp` (+ `iat`, `token_use`);
-valabilitate 60 de minute (`JWT_ACCESS_TTL_MINUTES`). Fiecare tip de token (acces, reînnoire, `state`, cod SSO) are o cheie
-derivată proprie, deci nu pot fi folosite unul în locul altuia. `refreshToken` este emis, dar `/auth/refresh` și
-`/auth/logout` nu sunt implementate încă.
-
-Setări opționale în `.env`: `SSO_MODE`, `SSO_REDIRECT_URI` (implicit callback-ul backend-ului; pentru frontend,
-ruta lui care apelează `/auth/sso/callback`), `JWT_ACCESS_TTL_MINUTES`, `JWT_REFRESH_TTL_DAYS`.
-
-### Protejarea endpoint-urilor după rol (KAN-21)
-
-Fiecare cerere trece prin `get_current_user` (`app/routers/dependencies.py`), care verifică JWT-ul:
-
-| Situație | Răspuns |
-|---|---|
-| fără antet `Authorization`, schemă diferită de `Bearer`, token alterat, expirat, semnat cu altă cheie, de alt tip (de exemplu cel de reînnoire) sau al unui utilizator care nu mai există | `401` `UNAUTHENTICATED` (cu antetul `WWW-Authenticate: Bearer`) |
-| token valid, dar rolul nu are voie | `403` `FORBIDDEN` |
-| token valid și rol permis | cererea se execută |
-
-* **Rolul se citește din baza de date**, nu din token. Un token care pretinde `administrator` nu dă drepturi
-  unui student, iar un administrator retrogradat pierde accesul imediat, chiar dacă token-ul lui n-a expirat.
-* **`/admin/*` este doar pentru administratori.** Garda (`require_admin`) este pusă pe routerul `/admin`
-  (`app/routers/admin_router.py`), nu pe fiecare endpoint: orice endpoint de administrare adăugat acolo
-  (Epic 9) este protejat automat. Până atunci, orice cale `/admin/...` răspunde `401` fără token, `403`
-  unui ne-administrator (chiar și pe o cale care nu există, ca să nu aflăm ce există) și `404` unui administrator.
-* **Alte reguli pe rol** se declară cu `Depends(require_roles(UserRole.PROFESSOR, UserRole.ADMINISTRATOR))`.
-* **Endpoint-urile publice** sunt doar `/health`, `/auth/sso/login` și `/auth/sso/callback`. Un endpoint nou
-  este protejat implicit (dacă declară `CurrentUser`); `tests/test_authorization.py` parcurge toate rutele
-  din Swagger și pică dacă una nouă rămâne neprotejată din greșeală.
-* Antetul provizoriu `X-User-Id` a fost **eliminat**: oricine ar fi putut pretinde că e administrator.
-
-### Lista de așteptare (KAN-44, KAN-45, KAN-46)
-
-1. **Înscriere** (`POST /waitlist`): doar pentru un interval **ocupat de rezervări**. Interval liber →
-   `409 SLOT_IS_FREE_BOOK_DIRECTLY`; blocat (curs, eveniment, mentenanță) → `409 WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`;
-   deja înscris → `409 ALREADY_ON_WAITLIST`; ai deja acel interval → `409 USER_ALREADY_BOOKED`. Ordinea în listă
-   este ordinea înscrierii (`position`, 1 = primul). Calendarul arată `waitlistAvailable` și `waitlistCount`.
-2. **Ofertă** (`app/services/waitlist_offers.py`): când un loc se eliberează (anulare, mutare cu `PATCH`, acceptarea
-   unei mutări), primul din listă trece în `offered` și primește o notificare în aplicație (tabela `notifications`,
-   categoria `waitlist_offer`). Fiecare loc liber se oferă unei singure persoane. Oferta e valabilă
-   `WAITLIST_OFFER_TTL_MINUTES` (implicit 30), dar cel mult până la începutul intervalului; o ofertă expirată trece
-   automat la următorul (verificat la fiecare cerere `/waitlist`).
-3. **Acceptare** (`POST /waitlist/{id}/accept`): intervalul este reverificat. Dacă e liber, se creează rezervarea nouă
-   (`replacedBookingId` = cea veche), iar cea veche este anulată: **mutarea înlocuiește, nu adaugă**, deci numărul de
-   rezervări active (cota) rămâne același. Dacă locul a fost luat între timp → `409 SLOT_NO_LONGER_AVAILABLE`,
-   rezervarea veche rămâne activă, iar utilizatorul rămâne pe listă pe același loc. Oferta expirată → `409 OFFER_EXPIRED`.
-4. **Refuz** (`POST /waitlist/{id}/decline`): rezervarea existentă rămâne, oferta trece la următorul.
-   Fără ofertă activă → `409 NO_ACTIVE_OFFER`.
-
-Bază de date existentă: rulează `database/migrations/2026-11-20_waitlist.sql`.
-
-### Reguli de rezervare
-
-- exact 60 de minute, începând la oră fixă, în programul 08:00–21:00;
-- nu se rezervă în trecut;
-- o facilitate acceptă maximum `capacity` rezervări simultane (Bazin = 4);
-- intervalele blocate (curs, eveniment, mentenanță) nu pot fi rezervate;
-- anularea / mutarea se face cu cel puțin 2 ore înainte.
-
-### Erori
-
-Format RFC 7807 (`application/problem+json`) cu câmpul `code`:
-
-| Status | `code` |
-|---|---|
-| 400 | `VALIDATION_ERROR` |
-| 401 | `UNAUTHORIZED` |
-| 403 | `FORBIDDEN` |
-| 404 | `NOT_FOUND` |
-| 409 | `SLOT_ALREADY_BOOKED`, `USER_ALREADY_BOOKED`, `FACILITY_UNDER_MAINTENANCE`, `BLOCKED_BY_UNIVERSITY_ACTIVITY`, `INVALID_BOOKING_STATE`, `ALREADY_ON_WAITLIST`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT`, `SLOT_NO_LONGER_AVAILABLE`, `OFFER_EXPIRED`, `NO_ACTIVE_OFFER` |
-| 422 | `INVALID_TIME_RANGE`, `OUTSIDE_OPENING_HOURS`, `SLOT_IN_THE_PAST`, `CANCELLATION_WINDOW_EXPIRED`, `MODIFICATION_WINDOW_EXPIRED` |
-
-## Structura
-
+```text
+router  →  service  →  repository  →  model
+(HTTP)     (reguli)    (interogări)   (tabele)
 ```
+
+- **router** – endpoint-ul: citește cererea, verifică autentificarea, întoarce răspunsul;
+- **service** – regulile de business și tranzacția (commit / rollback);
+- **repository** – interogările SQL, fără reguli;
+- **model** – tabelele (SQLAlchemy); **schema** – forma JSON (Pydantic).
+
+```text
 app/
-  main.py            aplicația, CORS, tratarea erorilor
-  core/              configurare, conexiune DB, erori, ore locale, JWT (security.py)
-  models/            tabelele (SQLAlchemy)
-  schemas/           formatul JSON (Pydantic)
-  repositories/      interogările SQL
-  services/          regulile de business (sso/: furnizori SSO, PKCE, roluri)
-  routers/           endpoint-urile HTTP
-database/            schema.sql, seed.sql, migrations/ (modificări pentru baze existente)
-tests/               teste pytest pe PostgreSQL
+  main.py          aplicația: routere, middleware, tratarea erorilor
+  core/            configurare, conexiunea DB, erori, ore locale, JWT, loguri, monitorizare
+  models/          tabelele (SQLAlchemy)
+  schemas/         forma JSON a cererilor și răspunsurilor (Pydantic)
+  repositories/    interogările SQL
+  services/        regulile de business (sso/ = furnizorii de autentificare)
+  routers/         endpoint-urile HTTP (admin_* = zona de administrare)
+  assets/          fonturile pentru PDF
+database/
+  alembic/         migrările Alembic (versions/ și sql/)
+  schema.sql       structura completă, într-un singur fișier
+  seed.sql         datele de test
+  migrations/      scripturi vechi, doar pentru bazele create înainte de Alembic
+  exemple/         fișiere de exemplu (ex. orarul pentru import)
+docker/            pornirea backend-ului în Docker
+docs/              documentația detaliată
+tests/             testele (pytest)
 ```
 
-Fluxul unei cereri: **router → service → repository → model**.
+Principii urmate peste tot:
 
-##
+- **erori uniforme**: orice eroare are formatul RFC 7807, cu un `code` stabil (ex. `SLOT_ALREADY_BOOKED`);
+- **tranzacții complete**: o acțiune și efectele ei (notificări, jurnal, rambursări) se salvează împreună sau deloc;
+- **reguli și în baza de date**: capacitatea facilităților, unicitatea evaluărilor, jurnalul care nu poate fi
+  modificat etc. sunt garantate și de PostgreSQL;
+- **fără date sensibile în loguri**: token-urile, e-mailurile și valorile SQL sunt ascunse automat.
 
-- Id-urile sunt numere întregi (în Swagger: UUID).
-- Facilitatea are `type` și `capacity` (4 culoare la bazin); intervalele din calendar au `capacity` și `freeSpots`.
-- `sports` și `amenities` sunt deduse din tipul facilității (`app/services/facility_catalog.py`).
-- Statusurile rezervării sunt `confirmed`, `cancelled`, `completed`. Cota lunară (`/users/me/quota`) și eliberarea anticipată nu sunt implementate încă, deci `quotaRestored` este mereu `false`, iar `usesIncludedQuota` nu este returnat. Când se implementează cota, rezervările cu `replaced_booking_id` sunt mutări (nu consumă o rezervare în plus). Notificările se salvează în `notifications`, dar endpoint-ul `/notifications` vine cu Epic 8. Lista de așteptare nu are încă statusul intermediar `awaiting_transfer` din Swagger: acceptarea se face într-o singură tranzacție. QR-ul și plățile au fost scoase din proiect (la fel în Swagger-ul actualizat).
-- Anularea salvează motivul (`cancelReason`, max. 300 de caractere, opțional) și autorul (`cancelledBy`: `user` sau `administrator`) în coloanele `cancel_reason` și `cancelled_by` din `bookings`. `canReleaseEarly`, `replacedBookingId` și `quotaRefunded` nu sunt returnate.
-- `PATCH /users/me` modifică numele (nu există coloană pentru `mobileNumber`); `GET /users/me` nu returnează `faculty`, `department`, `campus`, `mobileNumber`.
-- Autentificare: sunt implementate doar `/auth/sso/login` și `/auth/sso/callback` (cu SSO simulat). Lipsesc `/auth/refresh`, `/auth/logout` și login-ul extern (KAN-20). Răspunsul callback-ului are în plus `redirectTo` (ruta cerută la login).
+## Documentație
+
+| Document | Conține |
+|---|---|
+| [docs/api.md](docs/api.md) | toate endpoint-urile, regulile lor, codurile de eroare, diferențele față de Swagger |
+| [docs/baza-de-date.md](docs/baza-de-date.md) | tabelele, diagrama, constrângerile, migrările, datele de test |
+| [docs/operare.md](docs/operare.md) | Docker, procesul din fundal, configurarea e-mailului, logurile și Sentry |
+| Swagger UI | <http://localhost:8000/docs> (generat din cod, mereu la zi) |
+
+## Ghid pentru dezvoltare
+
+### Un endpoint nou
+
+1. **Schema** în `app/schemas/` (moștenește `CamelModel`, ca JSON-ul să fie în `camelCase`).
+2. **Repository** în `app/repositories/` pentru interogările noi.
+3. **Service** în `app/services/`: regulile, erorile (`ConflictError`, `UnprocessableError` etc., cu `code`),
+   jurnalul (`AuditService.record`) și `commit`.
+4. **Router** în `app/routers/`: declară `CurrentUser` (autentificare) și, la nevoie, `require_roles(...)`.
+   Un endpoint de administrare se pune într-un router inclus în `admin_router` (garda se aplică automat).
+5. **Teste** în `tests/`, pentru cazul reușit, erori și acces (401 / 403).
+6. **Documentația** în `docs/api.md`.
+
+### O schimbare în baza de date
+
+1. `alembic revision -m "descriere" --rev-id 0007` și scrie migrarea (SQL-ul poate sta în `database/alembic/sql/`);
+2. aceeași schimbare în `database/schema.sql` și în modelul din `app/models/`;
+3. `alembic upgrade head`, apoi `pytest`: `tests/test_alembic.py` pică dacă migrarea și `schema.sql` diferă.
+
+### Convenții
+
+- comentarii și mesaje de eroare în **română**, pe fiecare funcție și pe logica mai puțin evidentă;
+- înainte de commit: `ruff check .`, `ruff format .` și `pytest` fără erori;
+- mesajul de commit începe cu task-ul din Jira, ex. `KAN-108: evaluarea facilității după rezervare`;
+- **nu se urcă** `.env`, parole, chei sau tokenuri (sunt în `.gitignore`) și nu se folosește `git push --force`.
+
+## Depanare
+
+| Problemă | Soluție |
+|---|---|
+| aplicația nu pornește: `jwt_secret` … `at least 32 characters` | pune în `.env` un `JWT_SECRET` de cel puțin 32 de caractere |
+| `alembic`: `UnicodeDecodeError` | `alembic.ini` trebuie să rămână fără diacritice (Windows îl citește cu altă codare) |
+| `alembic upgrade head`: „Baza de date are deja tabele” | baza a fost creată fără Alembic: vezi [docs/baza-de-date.md](docs/baza-de-date.md#6-baze-create-înainte-de-alembic) |
+| `pytest` se oprește: baza `_test` | creează în pgAdmin baza goală `db_campus_sports_test` (sau setează `TEST_DATABASE_URL`) |
+| `pytest`: „must be owner of schema public” | folosește pentru baza de test un utilizator care deține baza (ex. `postgres`) |
+| `connection refused` la pornire | PostgreSQL nu rulează sau portul din `DATABASE_URL` este altul (5432 / 5433) |
+| e-mailurile nu apar în Mailpit | `EMAIL_MODE=smtp` în `.env`, Mailpit pornit, serverul repornit; livrarea pleacă în maximum 15 secunde |
+| `401` în Swagger | token-ul a expirat (60 de minute) sau sesiunea a fost încheiată: ia unul nou din `/v1/auth/sso/login` (sau cu `/v1/auth/refresh`) |
+| la teste apare „[sentry] … SETUP_CHECKLIST.md” | este doar o informare a pachetului Sentry; o ascunzi cu `SENTRY_AGENT_HINTS=0` în `.env` |

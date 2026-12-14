@@ -1,0 +1,5 @@
+nume;tip;facilitate;organizator;data;ora_inceput;ora_sfarsit;repetare;pana_la;mesaj_calendar
+Curs baschet;curs;Sală de sport;Facultatea de Educație Fizică și Sport;2027-02-22;10:00;12:00;saptamanal;2027-06-07;Sală rezervată pentru cursul de baschet.
+Curs înot;curs;Bazin;Facultatea de Educație Fizică și Sport;2027-02-23;08:00;10:00;saptamanal;2027-06-08;
+Antrenament fotbal;curs;Teren;Clubul sportiv USV;24.02.2027;16:00;18:00;saptamanal;02.06.2027;
+Gala sportului USV;eveniment;Teren;Liga studenților;2027-05-15;14:00;18:00;;;Teren închis pentru gala sportului.

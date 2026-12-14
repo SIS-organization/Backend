@@ -221,7 +221,12 @@ def test_offer_arrives_as_a_notification(client, db):
     first = join(client, user=DARIA).json()
     cancel(client, booking.id)
 
-    notes = db.scalars(select(Notification)).all()
+    # Titularul primește anunțul anulării (KAN-49); oferta merge doar la Daria.
+    notes = db.scalars(
+        select(Notification).where(
+            Notification.category == NotificationCategory.WAITLIST_OFFER
+        )
+    ).all()
     assert len(notes) == 1
     note = notes[0]
     assert note.user_id == DARIA

@@ -2,7 +2,8 @@
 
 Testele rulează pe un PostgreSQL real (aplicația folosește tipuri enum și
 triggere PostgreSQL), într-o bază de date separată al cărei nume se termină în
-`_test`. Schema și datele de test se creează din `database/*.sql`.
+`_test`. Schema se creează cu migrările Alembic (`alembic upgrade head`, ca la
+o instalare nouă; KAN-88), iar datele de test din `database/seed.sql`.
 """
 
 import os
@@ -48,10 +49,17 @@ TEST_URL = _test_database_url()
 os.environ["DATABASE_URL"] = TEST_URL
 # Cheia JWT de test (minim 32 de caractere); .env-ul real nu este necesar.
 os.environ.setdefault("JWT_SECRET", "cheie-jwt-doar-pentru-teste-" + "x" * 20)
+# Fără procesul din fundal: testele trimit livrările explicit (KAN-84).
+os.environ["NOTIFICATION_WORKER_ENABLED"] = "false"
+# E-mailurile rămân simulate în teste, chiar dacă .env pornește SMTP-ul (KAN-49):
+# testele nu trimit nimic real; cele pentru SMTP folosesc un server fals.
+os.environ["EMAIL_MODE"] = "simulated"
 
+from alembic import command as alembic_command  # noqa: E402
+from alembic.config import Config as AlembicConfig  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.core.database import SessionLocal  # noqa: E402
+from app.core.database import SessionLocal, engine  # noqa: E402
 from app.core.security import create_access_token  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Booking, BookingStatus, UserRole  # noqa: E402
@@ -64,22 +72,68 @@ FAKE_NOW = datetime(2030, 1, 7, 9, 0)
 def database_schema():
     """Creează tabelele și datele de test o singură dată pe rulare."""
     dsn = TEST_URL.replace("postgresql+psycopg://", "postgresql://")
+    # Baza de test pornește goală la fiecare rulare (numele ei se termină
+    # obligatoriu cu `_test`, verificat mai sus): schema `public` se recreează.
     with psycopg.connect(dsn, autocommit=True) as conn:
-        for script in ("schema.sql", "seed.sql"):
-            conn.execute((ROOT / "database" / script).read_text(encoding="utf-8"))
+        conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    # Structura: migrările Alembic, exact ca pe o bază nouă de dezvoltare.
+    config = AlembicConfig(str(ROOT / "alembic.ini"))
+    config.attributes["configure_logger"] = False
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        alembic_command.upgrade(config, "head")
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute((ROOT / "database" / "seed.sql").read_text(encoding="utf-8"))
+        # Copia facilităților din seed: `clean_bookings` le readuce la aceste valori
+        # după testele care le modifică (KAN-82).
+        # Testele vechi rezervă gratuit (fără plată): prețurile din seed sunt 0.
+        # Testele plăților setează prețurile de care au nevoie.
+        conn.execute("UPDATE facilities SET full_price = 0, reduced_price = 0")
+        conn.execute("DROP TABLE IF EXISTS test_seed_facilities")
+        conn.execute("CREATE TABLE test_seed_facilities AS SELECT * FROM facilities")
 
 
 @pytest.fixture(autouse=True)
 def clean_bookings():
-    """Fiecare test pornește fără rezervări sau blocări, cu facilitățile active."""
+    """Fiecare test pornește fără rezervări, blocări, activități, incidente,
+    preferințe salvate sau intrări în jurnal, cu facilitățile din seed (active,
+    cu valorile inițiale; cele adăugate de teste se șterg).
+
+    TRUNCATE nu declanșează triggerul care protejează jurnalul (acela e pe rând).
+    """
     with SessionLocal() as db:
         db.execute(
             text(
-                "TRUNCATE notifications, waitlist_entries, bookings, blocked_slots "
+                "TRUNCATE monthly_report_emails, facility_reports, facility_ratings, "
+                "refunds, payments, admin_preferences, "
+                "notification_preferences, audit_log, "
+                "notifications, "
+                "waitlist_entries, bookings, blocked_slots, incidents, "
+                "university_activities, auth_sessions "
                 "RESTART IDENTITY CASCADE"
             )
         )
-        db.execute(text("UPDATE facilities SET is_active = true"))
+        db.execute(
+            text(
+                "DELETE FROM facilities "
+                "WHERE id NOT IN (SELECT id FROM test_seed_facilities)"
+            )
+        )
+        db.execute(
+            text(
+                "UPDATE facilities f SET name = s.name, type = s.type, "
+                "capacity = s.capacity, location = s.location, "
+                "description = s.description, image_url = s.image_url, "
+                "sports = s.sports, amenities = s.amenities, "
+                "opening_time = s.opening_time, closing_time = s.closing_time, "
+                "full_price = s.full_price, reduced_price = s.reduced_price, "
+                "is_active = true FROM test_seed_facilities s WHERE f.id = s.id"
+            )
+        )
+        db.execute(
+            text("UPDATE users SET access_status = 'active', last_login_at = NULL")
+        )
         db.commit()
 
 
@@ -89,6 +143,37 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr("app.services.facility_service.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.services.waitlist_service.now_local", lambda: FAKE_NOW)
     monkeypatch.setattr("app.services.waitlist_offers.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.audit_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.activity_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.incident_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.schedule_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr(
+        "app.services.admin_booking_service.now_local", lambda: FAKE_NOW
+    )
+    monkeypatch.setattr("app.routers.admin_bookings_router.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.admin_user_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.routers.admin_users_router.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr(
+        "app.services.admin_facility_service.now_local", lambda: FAKE_NOW
+    )
+    monkeypatch.setattr("app.services.report_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr(
+        "app.services.notification_delivery_service.now_local", lambda: FAKE_NOW
+    )
+    monkeypatch.setattr("app.services.payment_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.payment_flow_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.routers.user_router.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.booking_notices.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.notification_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.rating_service.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr(
+        "app.services.facility_report_service.now_local", lambda: FAKE_NOW
+    )
+    monkeypatch.setattr(
+        "app.services.monthly_report_service.now_local", lambda: FAKE_NOW
+    )
+    monkeypatch.setattr("app.routers.admin_reports_router.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.quick_cancel_service.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

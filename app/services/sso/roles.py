@@ -6,7 +6,7 @@ Aceeași logică se aplică furnizorului simulat și celui real:
    didactic (`professor`), student → `student`. Dacă are ambele, câștigă rolul
    de cadru didactic.
 2. Dacă SSO nu trimite afilieri, se folosește domeniul e-mailului
-   instituțional: `@student.usv.ro` → student, `@usv.ro` → cadru didactic.
+   instituțional: `@student.usv.ro` → student, `@usm.ro` → cadru didactic.
 3. Altfel contul NU este eligibil (None).
 
 Rolul `administrator` nu se atribuie niciodată automat de aici (ar fi o
@@ -18,7 +18,8 @@ from app.models.enums import UserRole
 from app.services.sso.provider import SsoIdentity
 
 STUDENT_DOMAIN = "student.usv.ro"
-STAFF_DOMAIN = "usv.ro"
+# Domeniul cadrelor didactice (conturile `@usv.ro` fără afiliere nu mai sunt eligibile).
+STAFF_DOMAIN = "usm.ro"
 STAFF_AFFILIATIONS = {"faculty", "employee", "staff"}
 
 

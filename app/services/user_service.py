@@ -32,7 +32,7 @@ class UserService:
             role=user.role,
             identity_source="external_email" if external else "sso",
             priority=user.role in (UserRole.STUDENT, UserRole.PROFESSOR),
-            access_status="active",
+            access_status=user.access_status,
             first_name=user.first_name,
             last_name=user.last_name,
             created_at=user.created_at,

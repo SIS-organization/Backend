@@ -11,7 +11,11 @@ from app.models.mixins import TimestampMixin
 
 
 class BlockedSlot(TimestampMixin, Base):
-    """Un interval blocat (curs, eveniment USV, mentenanță) la o facilitate."""
+    """Un interval blocat (curs, eveniment USV, mentenanță) la o facilitate.
+
+    `activity_id` / `incident_id` arată de unde vine blocarea (cel mult unul;
+    ambele `None` = blocare creată direct).
+    """
 
     __tablename__ = "blocked_slots"
 
@@ -22,3 +26,7 @@ class BlockedSlot(TimestampMixin, Base):
     end_time: Mapped[datetime] = mapped_column(DateTime)
     reason: Mapped[BlockReason] = mapped_column(pg_enum(BlockReason, "block_reason"))
     description: Mapped[str | None] = mapped_column(Text)
+    activity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("university_activities.id")
+    )
+    incident_id: Mapped[int | None] = mapped_column(ForeignKey("incidents.id"))

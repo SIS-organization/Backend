@@ -23,6 +23,7 @@ from app.models import (
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.waitlist_repository import OPEN_STATUSES, WaitlistRepository
 from app.schemas.waitlist import WaitlistEntryOut, WaitlistFacility, WaitlistUser
+from app.services.booking_notices import BookingNotices
 from app.services.booking_service import BookingService
 from app.services.waitlist_offers import WaitlistOffers
 
@@ -172,7 +173,7 @@ class WaitlistService:
 
         try:
             self.booking_rules._validate_slot(entry.start_time, entry.end_time)
-            self.booking_rules._ensure_slot_available(
+            facility = self.booking_rules._ensure_slot_available(
                 user.id,
                 entry.facility_id,
                 entry.start_time,
@@ -191,16 +192,39 @@ class WaitlistService:
                 code="SLOT_NO_LONGER_AVAILABLE",
             ) from error
 
-        booking = self.bookings.add(
-            Booking(
-                user_id=user.id,
-                facility_id=entry.facility_id,
-                start_time=entry.start_time,
-                end_time=entry.end_time,
-                replaced_booking_id=old.id if old else None,
-            )
+        booking = Booking(
+            user_id=user.id,
+            facility_id=entry.facility_id,
+            start_time=entry.start_time,
+            end_time=entry.end_time,
+            replaced_booking_id=old.id if old else None,
         )
+        new_payment = None
+        if old is None:
+            # Rezervare nouă: tarif și preț ca la POST /bookings (plată `pending`).
+            new_payment = self.booking_rules.price_new_booking(user, booking, facility)
+        else:
+            # Mutarea păstrează tariful, prețul și plata rezervării vechi (aceeași
+            # sumă; plata se mută pe noua rezervare).
+            booking.price_tier = old.price_tier
+            booking.price = old.price
+            self.bookings.add(booking)
+            payment = self.booking_rules.payments.get_by_booking_for_update(old.id)
+            if payment is not None:
+                payment.booking_id = booking.id
         entry.status = WaitlistStatus.FULFILLED
+        # KAN-59: rezervarea nouă apare în jurnal, cu sursa ei.
+        self.booking_rules.audit.booking_confirmed(
+            booking,
+            self.booking_rules.code(booking),
+            actor=user,
+            note="din lista de așteptare" + (" (mutare)" if old else ""),
+        )
+
+        # KAN-49: confirmarea pe e-mail (o rezervare nouă cu preț o primește la
+        # plată, cu chitanța; mutarea păstrează plata, deci e confirmată acum).
+        if old is not None or new_payment is None:
+            BookingNotices(self.db).confirmed(booking, replaced=old)
 
         if old is not None:
             # Mutarea ÎNLOCUIEȘTE rezervarea veche: nu se adaugă una în plus,
@@ -209,6 +233,9 @@ class WaitlistService:
             old.cancelled_by = CancellationSource.USER
             old.cancel_reason = (
                 f"Mutată pe {entry.start_time:%d.%m.%Y %H:%M} (lista de așteptare)."
+            )
+            self.booking_rules.audit.booking_cancelled(
+                old, self.booking_rules.code(old), actor=user
             )
             # Celelalte cereri de mutare ale aceleiași rezervări nu mai au sens.
             for other in self.entries.list_open_replacing(old.id, exclude_id=entry.id):

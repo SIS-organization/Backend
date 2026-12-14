@@ -10,9 +10,9 @@ import pytest
 from app.core.exceptions import ForbiddenError
 from app.core.security import (
     ACCESS,
+    QUICK_CANCEL,
     SSO_STATE,
     create_access_token,
-    create_refresh_token,
     derive_key,
     encode_token,
 )
@@ -29,6 +29,12 @@ PUBLIC = {
     ("GET", "/v1/health"),
     ("GET", "/v1/auth/sso/login"),
     ("GET", "/v1/auth/sso/callback"),
+    # Reînnoirea se face tocmai când token-ul de acces a expirat; cere token-ul
+    # de reînnoire în corp.
+    ("POST", "/v1/auth/refresh"),
+    ("GET", "/v1/sports"),
+    ("GET", "/v1/amenities"),
+    ("GET", "/v1/rules"),
 }
 
 ME = "/v1/users/me"
@@ -120,7 +126,9 @@ def _bad_tokens() -> dict[str, str]:
         ),
         "wrong_key": _signed(_claims(**valid), key=b"alta-cheie" * 4),
         "alg_none": jwt.encode(_claims(**valid), key=None, algorithm="none"),
-        "refresh_token": create_refresh_token(ANDREI),
+        "quick_cancel_token": encode_token(
+            QUICK_CANCEL, {"sub": str(ANDREI), "bid": 1}, timedelta(minutes=5)
+        ),
         "sso_state_token": encode_token(
             SSO_STATE, {"nonce": "n"}, timedelta(minutes=5)
         ),
@@ -181,7 +189,7 @@ def test_valid_token_identifies_the_user(client, user_id, role):
 ADMIN_PATHS = [
     "/v1/admin",
     "/v1/admin/",
-    "/v1/admin/bookings",
+    "/v1/admin/nu-exista",
     "/v1/admin/users/5/block",
     "/v1/admin/inexistent/adanc/imbricat",
 ]
@@ -209,13 +217,13 @@ def test_admin_for_non_administrators_is_403(client, method, path, user_id):
 @pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize("path", ADMIN_PATHS)
 def test_administrator_passes_the_guard(client, method, path):
-    """Garda lasă administratorul să treacă; nu există încă endpoint-uri admin."""
+    """Garda lasă administratorul să treacă; pe o cale inexistentă primește 404."""
     response = client.request(method, path, headers=headers(ADMIN))
     assert response.status_code == 404
     assert response.json()["code"] == "NOT_FOUND"
 
 
-@pytest.mark.parametrize("name", ["tampered", "expired", "refresh_token"])
+@pytest.mark.parametrize("name", ["tampered", "expired", "quick_cancel_token"])
 def test_admin_with_an_invalid_token_is_401_not_404(client, name):
     token = _bad_tokens()[name]
     assert_unauthenticated(client.get("/v1/admin/bookings", headers=bearer(token)))
