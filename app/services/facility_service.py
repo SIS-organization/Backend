@@ -105,6 +105,15 @@ class FacilityService:
             total_pages=math.ceil(total / page_size),
         )
 
+    # ---------- detaliile ----------
+    def get_one(self, facility_id: int) -> FacilityOut:
+        """O facilitate (și una dezactivată, cu starea `closed`, ca în catalog);
+        404 dacă nu există."""
+        facility = self.facilities.get(facility_id)
+        if facility is None:
+            raise NotFoundError(f"Facilitatea {facility_id} nu există.")
+        return self._to_out(facility, now_local(), None)
+
     @staticmethod
     def _matches_text(query: str, facility: Facility) -> bool:
         """Căutarea după numele facilității sau al unui sport (fără diacritice)."""

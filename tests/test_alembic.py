@@ -170,7 +170,7 @@ def test_upgrade_records_the_head_revision(check_connection):
     version = check_connection.execute(
         text(f"SELECT version_num FROM {SCHEMA}.alembic_version")
     ).scalar_one()
-    assert version == head == "0005"
+    assert version == head == "0006"
 
 
 def test_second_upgrade_does_nothing(check_connection):

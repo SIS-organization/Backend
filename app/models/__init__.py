@@ -2,6 +2,7 @@
 
 from app.models.admin_preferences import AdminPreferences
 from app.models.audit_log import AuditLogEntry
+from app.models.auth_session import AuthSession
 from app.models.blocked_slot import BlockedSlot
 from app.models.booking import Booking
 from app.models.enums import (
@@ -33,6 +34,7 @@ from app.models.notification import Notification
 from app.models.notification_delivery import NotificationDelivery
 from app.models.notification_preferences import NotificationPreferences
 from app.models.payment import Payment, Refund
+from app.models.push_device import PushDevice
 from app.models.university_activity import UniversityActivity
 from app.models.user import User
 from app.models.waitlist_entry import WaitlistEntry
@@ -44,6 +46,7 @@ __all__ = [
     "ActivityType",
     "AuditEventType",
     "AuditLogEntry",
+    "AuthSession",
     "BlockReason",
     "BlockedSlot",
     "Booking",
@@ -63,6 +66,7 @@ __all__ = [
     "NotificationDelivery",
     "NotificationPreferences",
     "Payment",
+    "PushDevice",
     "PaymentStatus",
     "PriceTier",
     "RecurrenceFrequency",

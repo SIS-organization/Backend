@@ -116,3 +116,12 @@ class CancelResult(CamelModel):
     quota_restored: bool  # rezervarea la preț redus a fost restituită
     waitlist_notified: int
     refund: RefundOut | None = None  # rambursarea integrală (dacă s-a plătit)
+
+
+class QuickCancelOut(CamelModel):
+    """`GET /bookings/quick-cancel/{token}`: rezumatul pentru pasul de confirmare."""
+
+    booking: BookingOut
+    can_cancel: bool
+    # Codul erorii pe care l-ar da anularea (ex. CANCELLATION_WINDOW_EXPIRED).
+    reason_if_not: str | None = None

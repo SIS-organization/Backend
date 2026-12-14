@@ -9,10 +9,12 @@ utilizator vede doar notificările lui: o notificare a altcuiva primește acela�
 
 import math
 from collections.abc import Sequence
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.core.time import now_local
 from app.models import (
@@ -37,6 +39,7 @@ from app.schemas.notification import (
     TimeSlotOut,
 )
 from app.services.admin_notifications import ADMIN_LINKS
+from app.services.quick_cancel_service import quick_cancel_href
 
 
 class NotificationService:
@@ -211,9 +214,9 @@ def _action(
     offer: NotificationOffer | None,
     now,
 ) -> NotificationAction | None:
-    """Butonul din card: acceptarea ofertei încă deschise, deschiderea unei
-    rezervări care încă nu s-a încheiat sau, la notificările administratorilor,
-    pagina din administrare; altfel niciun buton."""
+    """Butonul din card: acceptarea ofertei încă deschise, anularea rapidă din
+    reminder, deschiderea unei rezervări care încă nu s-a încheiat sau, la
+    notificările administratorilor, pagina din administrare; altfel niciun buton."""
     link = ADMIN_LINKS.get(notification.category)
     if link is not None:
         label, href = link
@@ -228,6 +231,20 @@ def _action(
                 else f"Rezervă intervalul de la {hour}"
             ),
             href=f"/waitlist/{entry.id}/accept",
+        )
+    # Reminderul: „Nu mai poți ajunge? Eliberează locul” – linkul rapid de anulare,
+    # cât timp rezervarea se mai poate anula (cu cel puțin N ore înainte).
+    if (
+        booking is not None
+        and notification.category == NotificationCategory.REMINDER
+        and booking.status == BookingStatus.CONFIRMED
+        and booking.start_time - now
+        >= timedelta(hours=get_settings().min_cancel_notice_hours)
+    ):
+        return NotificationAction(
+            type="quick_cancel",
+            label="Nu mai poți ajunge? Eliberează locul",
+            href=quick_cancel_href(booking),
         )
     if (
         booking is not None

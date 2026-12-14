@@ -110,7 +110,7 @@ def clean_bookings():
                 "notification_preferences, audit_log, "
                 "notifications, "
                 "waitlist_entries, bookings, blocked_slots, incidents, "
-                "university_activities "
+                "university_activities, auth_sessions, push_devices "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -173,6 +173,7 @@ def fixed_now(monkeypatch):
         "app.services.monthly_report_service.now_local", lambda: FAKE_NOW
     )
     monkeypatch.setattr("app.routers.admin_reports_router.now_local", lambda: FAKE_NOW)
+    monkeypatch.setattr("app.services.quick_cancel_service.now_local", lambda: FAKE_NOW)
 
 
 @pytest.fixture

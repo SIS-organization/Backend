@@ -8,7 +8,7 @@ from fastapi import APIRouter, Path, Query
 from app.core.exceptions import AppError
 from app.routers.dependencies import CurrentUser, DbSession
 from app.schemas.availability import AvailabilityOut
-from app.schemas.facility import FacilityPage, TimeSlot
+from app.schemas.facility import FacilityOut, FacilityPage, TimeSlot
 from app.schemas.rating import FacilityReviewPage
 from app.services.facility_catalog import AmenityCode, SportCode
 from app.services.facility_service import FacilityService
@@ -55,6 +55,24 @@ def list_facilities(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get(
+    "/{facility_id}",
+    response_model=FacilityOut,
+    summary="Detaliile unei facilități",
+    description=(
+        "Aceeași formă ca un element din catalog: starea curentă, programul, "
+        "prețurile, primul interval liber și media evaluărilor. O facilitate "
+        "dezactivată apare cu `status=closed`; una inexistentă → 404."
+    ),
+)
+def get_facility(
+    facility_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    user: CurrentUser,
+    db: DbSession,
+) -> FacilityOut:
+    return FacilityService(db).get_one(facility_id)
 
 
 @router.get(

@@ -33,6 +33,8 @@ că cele două sunt identice.
 | `facility_ratings` | evaluările facilităților după rezervare (KAN-107, KAN-108) |
 | `facility_reports` | sesizările utilizatorilor, cu fotografie opțională (KAN-107, KAN-109) |
 | `monthly_report_emails` | trimiterile raportului lunar către administratori (KAN-113) |
+| `auth_sessions` | sesiunile de autentificare: amprenta token-ului de reînnoire, expirarea, deconectarea |
+| `push_devices` | dispozitivele înregistrate pentru notificări push (token și platformă) |
 | `alembic_version` | revizia Alembic la care este baza (gestionată de Alembic) |
 
 Convenții: orele se păstrează ca timp local (Europe/Bucharest), fără fus orar; sumele sunt `numeric(8, 2)`, în lei;
@@ -65,6 +67,8 @@ erDiagram
     facilities ||--o{ facility_reports : "despre"
     users ||--o| admin_preferences : "alege"
     users ||--o{ monthly_report_emails : "primește"
+    users ||--o{ auth_sessions : "se autentifică prin"
+    users ||--o{ push_devices : "înregistrează"
     users |o--o{ audit_log : "autor / cont vizat"
 
     users {
@@ -171,6 +175,14 @@ pentru orice scriere: cereri simultane, scripturi sau modificări din pgAdmin.
 - `audit_log` se poate doar adăuga: un trigger refuză `UPDATE` și `DELETE`.
 - `payments`: o plată per rezervare; suma > 0; rambursarea nu poate depăși suma; o plată încasată are `paid_at`.
 - `monthly_report_emails`: un rând per (lună, administrator), deci raportul lunar pleacă o singură dată.
+- `auth_sessions`: se păstrează doar amprenta SHA-256 a token-ului de reînnoire (`refresh_token_hash`, unică, 64 de
+  caractere hexazecimale – `ck_auth_sessions_hash`), plus amprenta celui anterior (`previous_token_hash`), ca
+  refolosirea unui token rotit să fie recunoscută. `revoked_at` și `revoked_reason` (`logout`, `reuse`, `suspended`,
+  `limit`) sunt fie amândouă completate, fie amândouă goale (`ck_auth_sessions_revoked`). Sesiunile vechi le
+  șterge procesul din fundal.
+- `push_devices`: un token de dispozitiv apare o singură dată (unicitate pe amprenta lui, `uq_push_devices_token`);
+  platforma este `web`, `android` sau `ios` (`ck_push_devices_platform`).
+- Ștergerea unui utilizator îi șterge și sesiunile și dispozitivele (`ON DELETE CASCADE`).
 
 ## 4. Migrări Alembic
 
@@ -199,8 +211,9 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
 - **Reviziile**: `0001` – schema inițială; `0002` – tabelele pentru evaluări și sesizări (KAN-107); `0003` –
   valorile noi pentru notificările și jurnalul sesizărilor (KAN-109); `0004` – trimiterile raportului lunar (KAN-113);
   `0005` – notificările administratorilor doar în aplicație (scoate opțiunile pe e-mail din `admin_preferences`,
-  adaugă categoriile `facility_report_new` și `delivery_failed`).
-- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0006` creează fișierul migrării;
+  adaugă categoriile `facility_report_new` și `delivery_failed`); `0006` – sesiunile de autentificare
+  (`auth_sessions`) și dispozitivele pentru notificări push (`push_devices`).
+- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0007` creează fișierul migrării;
   aceeași schimbare se face și în `database/schema.sql`. `alembic revision --autogenerate` compară cu modelele
   SQLAlchemy, dar nu vede triggerele și funcțiile, deci o migrare generată se verifică de mână.
 - **Scripturile vechi din `database/migrations/`** (2026-11-19 … 2026-12-11) sunt incluse toate în revizia

@@ -1,6 +1,7 @@
 """Procesul din fundal: trimite livrările scadente (KAN-84), anulează
-rezervările neplătite la timp (plăți), pune în coadă reminderele (KAN-49) și
-trimite raportul lunar administratorilor (KAN-113).
+rezervările neplătite la timp (plăți), pune în coadă reminderele (KAN-49),
+trimite raportul lunar administratorilor (KAN-113) și șterge sesiunile de
+autentificare vechi.
 
 Pornește odată cu aplicația (`lifespan` din `main.py`) și, la fiecare
 `notification_worker_interval_seconds`, anulează rezervările a căror plată a
@@ -29,6 +30,7 @@ from app.services.booking_notices import BookingNotices
 from app.services.monthly_report_service import MonthlyReportService
 from app.services.notification_delivery_service import NotificationDeliveryService
 from app.services.payment_flow_service import PaymentFlowService
+from app.services.session_service import SessionService
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +43,8 @@ def run_once() -> int:
         _step(db, "reminderele", BookingNotices(db).send_due_reminders)
         # KAN-113: raportul lunar, în prima zi a lunii, către toți administratorii.
         _step(db, "raportul lunar", MonthlyReportService(db).send_due)
+        # Sesiunile de autentificare încheiate / expirate de mult se șterg.
+        _step(db, "curățarea sesiunilor", SessionService(db).delete_old)
         attempted = _step(
             db, "livrarea notificărilor", NotificationDeliveryService(db).process_due
         )

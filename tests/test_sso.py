@@ -11,9 +11,9 @@ from sqlalchemy import text
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.core.security import (
+    QUICK_CANCEL,
     SSO_STATE,
     create_access_token,
-    create_refresh_token,
     decode_access_token,
     encode_token,
 )
@@ -153,6 +153,8 @@ def test_student_gets_correct_role_and_a_jwt(client):
     assert claims["sub"] == str(ANDREI)
     assert claims["role"] == "student"
     assert claims["exp"] - claims["iat"] == 3600
+    # token-ul de acces aparține sesiunii nou create
+    assert isinstance(claims["sid"], int)
     # token-ul de reînnoire nu poate fi folosit ca token de acces
     with pytest.raises(jwt.InvalidTokenError):
         decode_access_token(body["refreshToken"])
@@ -382,7 +384,8 @@ def test_access_token_claims_follow_swagger():
 
 def test_tokens_of_other_types_are_not_access_tokens():
     state = encode_token(SSO_STATE, {"nonce": "n"}, timedelta(minutes=1))
-    for token in (state, create_refresh_token(1)):
+    quick = encode_token(QUICK_CANCEL, {"sub": "1", "bid": 1}, timedelta(minutes=1))
+    for token in (state, quick):
         with pytest.raises(jwt.InvalidTokenError):
             decode_access_token(token)
 

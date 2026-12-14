@@ -42,6 +42,7 @@ from app.schemas.user import UserOut
 from app.services.admin_booking_service import AdminBookingService
 from app.services.audit_service import AuditService
 from app.services.quota_service import month_start, monthly_quota, quota_from_used
+from app.services.session_service import REASON_SUSPENDED, SessionService
 from app.services.user_service import UserService
 
 # Exportul are o limită, ca o cerere să nu încarce toți utilizatorii în memorie.
@@ -223,6 +224,10 @@ class AdminUserService:
 
         user.access_status = target
         suspended = target == AccessStatus.SUSPENDED
+        if suspended:
+            # Sesiunile deschise se încheie: token-urile de reînnoire nu mai pot fi
+            # folosite (token-urile de acces primesc oricum 403 ACCOUNT_SUSPENDED).
+            SessionService(self.db).revoke_all(user.id, REASON_SUSPENDED)
         self.audit.record(
             AuditEventType.USER_ACCESS_CHANGED,
             "Acces suspendat" if suspended else "Acces reactivat",

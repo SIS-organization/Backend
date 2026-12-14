@@ -103,10 +103,11 @@ SSO-ul real al universității nu este disponibil, așa că în dezvoltare se fo
 1. Deschide în browser <http://localhost:8000/v1/auth/sso/login>.
 2. Alege un cont (student, cadru didactic, administrator etc.).
 3. Copiază `accessToken` din răspunsul JSON.
-4. În Swagger apasă **Authorize** și lipește token-ul. Token-ul este valabil 60 de minute.
+4. În Swagger apasă **Authorize** și lipește token-ul. Token-ul este valabil 60 de minute; cu `refreshToken`
+   din același răspuns, `POST /v1/auth/refresh` dă unul nou, iar `POST /v1/auth/logout` încheie sesiunea.
 
-Toate endpoint-urile cer token, în afară de `/health` și `/auth/sso/*`. Zona `/admin/*` este doar pentru
-administratori. Detalii: [docs/api.md](docs/api.md#2-autentificare-și-roluri).
+Toate endpoint-urile cer token, în afară de `/health`, `/auth/sso/*`, `/auth/refresh`, `/sports`, `/amenities` și
+`/rules`. Zona `/admin/*` este doar pentru administratori. Detalii: [docs/api.md](docs/api.md#2-autentificare-și-roluri).
 
 ## Configurare
 
@@ -133,7 +134,7 @@ Structura este versionată cu **Alembic**; comenzile se rulează din folderul pr
 |---|---|
 | `alembic upgrade head` | aduce baza la zi (pe o bază goală creează toată structura) |
 | `alembic current` | arată revizia bazei (`… (head)` = la zi) |
-| `alembic revision -m "descriere" --rev-id 0005` | creează o migrare nouă |
+| `alembic revision -m "descriere" --rev-id 0007` | creează o migrare nouă |
 
 Tabelele, regulile garantate de PostgreSQL, datele de pornire și aducerea la zi a unei baze mai vechi:
 [docs/baza-de-date.md](docs/baza-de-date.md).
@@ -220,7 +221,7 @@ Principii urmate peste tot:
 
 ### O schimbare în baza de date
 
-1. `alembic revision -m "descriere" --rev-id 0005` și scrie migrarea (SQL-ul poate sta în `database/alembic/sql/`);
+1. `alembic revision -m "descriere" --rev-id 0007` și scrie migrarea (SQL-ul poate sta în `database/alembic/sql/`);
 2. aceeași schimbare în `database/schema.sql` și în modelul din `app/models/`;
 3. `alembic upgrade head`, apoi `pytest`: `tests/test_alembic.py` pică dacă migrarea și `schema.sql` diferă.
 
@@ -242,5 +243,5 @@ Principii urmate peste tot:
 | `pytest`: „must be owner of schema public” | folosește pentru baza de test un utilizator care deține baza (ex. `postgres`) |
 | `connection refused` la pornire | PostgreSQL nu rulează sau portul din `DATABASE_URL` este altul (5432 / 5433) |
 | e-mailurile nu apar în Mailpit | `EMAIL_MODE=smtp` în `.env`, Mailpit pornit, serverul repornit; livrarea pleacă în maximum 15 secunde |
-| `401` în Swagger | token-ul a expirat (60 de minute): ia unul nou din `/v1/auth/sso/login` |
+| `401` în Swagger | token-ul a expirat (60 de minute) sau sesiunea a fost încheiată: ia unul nou din `/v1/auth/sso/login` (sau cu `/v1/auth/refresh`) |
 | la teste apare „[sentry] … SETUP_CHECKLIST.md” | este doar o informare a pachetului Sentry; o ascunzi cu `SENTRY_AGENT_HINTS=0` în `.env` |

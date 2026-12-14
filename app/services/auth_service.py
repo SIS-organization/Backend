@@ -24,9 +24,6 @@ from app.core.config import Settings
 from app.core.exceptions import AppError, ForbiddenError, UnauthorizedError
 from app.core.security import (
     SSO_STATE,
-    access_token_ttl,
-    create_access_token,
-    create_refresh_token,
     decode_token,
     encode_token,
 )
@@ -34,9 +31,9 @@ from app.core.time import now_local
 from app.models import AccessStatus, User, UserRole
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import AuthTokens
+from app.services.session_service import SessionService
 from app.services.sso import SsoIdentity, SsoProvider, role_for_identity
 from app.services.sso.pkce import challenge_for, verifier_for
-from app.services.user_service import UserService
 
 # Conturile SSO nu au parolă locală. Valoarea nu este un hash valid, deci nu se
 # poate autentifica nimeni cu ea (la fel ca `!seed-fara-login` din seed.sql).
@@ -116,14 +113,8 @@ class AuthService:
                 code="ACCOUNT_SUSPENDED",
             )
         user.last_login_at = now_local()
-        self.db.commit()
-        return AuthTokens(
-            access_token=create_access_token(user.id, user.role),
-            refresh_token=create_refresh_token(user.id),
-            expires_in=int(access_token_ttl().total_seconds()),
-            user=UserService.present(user),
-            redirect_to=payload.get("redirect_to"),
-        )
+        # Sesiune nouă: token de acces cu `sid` și token de reînnoire (face commit).
+        return SessionService(self.db).start(user, payload.get("redirect_to"))
 
     # ---------- utilizatorul local ----------
     def _sign_in(self, identity: SsoIdentity) -> User:

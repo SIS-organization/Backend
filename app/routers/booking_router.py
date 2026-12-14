@@ -4,7 +4,7 @@ import math
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Query, Response, status
+from fastapi import APIRouter, Header, Path, Query, Response, status
 
 from app.core.exceptions import NotFoundError
 from app.core.time import to_local_naive
@@ -19,6 +19,7 @@ from app.schemas.booking import (
     BookingUpdate,
     CancelRequest,
     CancelResult,
+    QuickCancelOut,
     ReleaseEarlyRequest,
 )
 from app.schemas.payment import PriceQuoteOut
@@ -26,6 +27,7 @@ from app.schemas.rating import RatingIn, RatingOut
 from app.services.booking_service import BookingService
 from app.services.payment_flow_service import PaymentFlowService
 from app.services.payment_service import PaymentService
+from app.services.quick_cancel_service import MAX_TOKEN_LENGTH, QuickCancelService
 from app.services.quota_service import is_reduced
 from app.services.rating_service import RatingService
 
@@ -142,12 +144,77 @@ def cancel_booking(
     booking, notified, refund = service.cancel(
         user, booking_id, body.reason if body else None
     )
+    return _cancel_result(service, booking, notified, refund)
+
+
+def _cancel_result(service: BookingService, booking, notified, refund) -> CancelResult:
+    """Răspunsul anulării (folosit și de linkul rapid din reminder)."""
     return CancelResult(
         booking=service.present(booking),
         quota_restored=is_reduced(booking),
         waitlist_notified=notified,
         refund=PaymentService.present_refund(refund) if refund else None,
     )
+
+
+# ---------- Linkul rapid de anulare din reminder ----------
+QuickCancelToken = Annotated[str, Path(min_length=1, max_length=MAX_TOKEN_LENGTH)]
+
+_QUICK_CANCEL_ERRORS = {
+    404: {"description": "Link invalid sau al altui utilizator."},
+    410: {"description": "Link expirat (rezervarea a început)."},
+}
+
+
+@router.get(
+    "/quick-cancel/{token}",
+    response_model=QuickCancelOut,
+    summary="Rezolvă linkul rapid de anulare din reminder",
+    description=(
+        "Calea alternativă a cazului „Anulează rezervare”: din reminder („Nu mai "
+        "poți ajunge? Eliberează locul aici”) utilizatorul ajunge direct la pasul "
+        "de confirmare. Token-ul este legat de utilizator și expiră la începutul "
+        "rezervării (410 `LINK_EXPIRED`). `canCancel=false` cu `reasonIfNot` "
+        "(`CANCELLATION_WINDOW_EXPIRED`, `BOOKING_NOT_CANCELLABLE_IN_STATE`) când "
+        "anularea nu mai este posibilă."
+    ),
+    responses=_QUICK_CANCEL_ERRORS,
+)
+def resolve_quick_cancel(
+    token: QuickCancelToken, user: CurrentUser, db: DbSession
+) -> QuickCancelOut:
+    quick = QuickCancelService(db)
+    booking = quick.resolve(user, token)
+    reason = quick.check(booking)
+    return QuickCancelOut(
+        booking=BookingService(db).present(booking),
+        can_cancel=reason is None,
+        reason_if_not=reason,
+    )
+
+
+@router.post(
+    "/quick-cancel/{token}",
+    response_model=CancelResult,
+    summary="Confirmă anularea prin linkul rapid",
+    description=(
+        "Aceleași reguli ca `POST /bookings/{bookingId}/cancel`: cu cel puțin 2 ore "
+        "înainte (422 `CANCELLATION_WINDOW_EXPIRED`), cu rambursare integrală; o "
+        "rezervare deja anulată → 409 `BOOKING_NOT_CANCELLABLE_IN_STATE`."
+    ),
+    responses={
+        **_QUICK_CANCEL_ERRORS,
+        409: {"description": "Rezervarea nu mai este activă."},
+        422: {"description": "Mai puțin de 2 ore până la început."},
+    },
+)
+def confirm_quick_cancel(
+    token: QuickCancelToken, user: CurrentUser, db: DbSession
+) -> CancelResult:
+    booking = QuickCancelService(db).resolve(user, token)
+    service = BookingService(db)
+    booking, notified, refund = service.cancel(user, booking.id)
+    return _cancel_result(service, booking, notified, refund)
 
 
 @router.post(

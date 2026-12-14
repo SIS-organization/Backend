@@ -22,7 +22,7 @@ forma exactă a cererilor și răspunsurilor, Swagger este sursa de adevăr.
 
 | Subiect | Regulă |
 |---|---|
-| Autentificare | antetul `Authorization: Bearer <JWT>` pe toate endpoint-urile, în afară de `/health` și `/auth/sso/*` (vezi secțiunea 2) |
+| Autentificare | antetul `Authorization: Bearer <JWT>` pe toate endpoint-urile, în afară de `/health`, `/auth/sso/*`, `/auth/refresh`, `/sports`, `/amenities` și `/rules` (vezi secțiunea 2) |
 | JSON | câmpurile sunt în `camelCase` (`startTime`, `facilityId`); câmpurile necunoscute sunt refuzate acolo unde contractul o cere |
 | Ore | ISO 8601 cu offset (`2030-01-08T10:00:00+02:00`); în baza de date se păstrează ora locală (Europe/Bucharest). O oră fără offset este considerată oră locală |
 | Paginare | `page` (de la 1) și `pageSize` (de obicei max. 100); răspunsul are `page`, `pageSize`, `totalItems`, `totalPages` |
@@ -57,9 +57,35 @@ furnizor OIDC în `app/services/sso/` (restul codului rămâne neschimbat).
 astfel în baza de date.
 
 **JWT**: semnat HS256 cu `JWT_SECRET`; claim-uri `sub` (id utilizator), `role`, `exp` (+ `iat`, `token_use`);
-valabilitate 60 de minute (`JWT_ACCESS_TTL_MINUTES`). Fiecare tip de token (acces, reînnoire, `state`, cod SSO) are o cheie
-derivată proprie, deci nu pot fi folosite unul în locul altuia. `refreshToken` este emis, dar `/auth/refresh` și
-`/auth/logout` nu sunt implementate încă.
+valabilitate 60 de minute (`JWT_ACCESS_TTL_MINUTES`). Token-ul de acces are și `sid`, sesiunea din care face parte.
+Fiecare tip de JWT (acces, `state`, cod SSO, linkul de anulare rapidă) are o cheie derivată proprie, deci nu pot fi
+folosite unul în locul altuia.
+
+### Sesiunea: reînnoirea și deconectarea
+
+Fiecare autentificare SSO deschide o **sesiune** (tabela `auth_sessions`). `refreshToken` nu este un JWT, ci un șir
+aleator de 256 de biți; în baza de date se păstrează doar amprenta lui SHA-256. Valabilitate: 7 zile de la ultima
+folosire (`JWT_REFRESH_TTL_DAYS`).
+
+| Metodă | Cale | Ce face |
+|---|---|---|
+| POST | `/auth/refresh` | `{"refreshToken": "…"}` → `AuthTokens` noi (public; nu cere token de acces) |
+| POST | `/auth/logout` | încheie sesiunea curentă („Deconectează-mă”), `204` |
+
+- **Rotirea**: la fiecare `/auth/refresh` se emite un `refreshToken` nou, iar cel trimis nu mai este valabil.
+  Frontend-ul păstrează mereu ultimul token primit.
+- **Refolosirea** unui token deja rotit înseamnă că a fost copiat: sesiunea se încheie pentru toată lumea
+  (`401 REFRESH_TOKEN_REUSED`), inclusiv token-ul nou și token-ul de acces. De aceea două reînnoiri simultane cu
+  același token (de exemplu din două taburi) încheie sesiunea: frontend-ul face o singură reînnoire o dată.
+- Token necunoscut, expirat sau al unei sesiuni încheiate → `401 INVALID_REFRESH_TOKEN`; cont suspendat → `403
+  ACCOUNT_SUSPENDED` (și sesiunea se încheie). Corpul are doar `refreshToken` (1–256 caractere), altfel `400`.
+- **Deconectarea** încheie doar sesiunea curentă (celelalte dispozitive rămân conectate). După ea, token-ul de
+  reînnoire primește `401`, iar token-ul de acces al sesiunii `401 SESSION_ENDED`, chiar dacă nu a expirat.
+- **Suspendarea** unui cont (secțiunea 9.7) încheie toate sesiunile lui; după reactivare, utilizatorul se
+  autentifică din nou.
+- Un utilizator are cel mult 10 sesiuni active; la a 11-a se încheie cea folosită cel mai demult. Sesiunile
+  încheiate sau expirate de peste 30 de zile sunt șterse de procesul din fundal.
+- Răspunsurile cu token-uri au `Cache-Control: no-store`.
 
 Setări opționale în `.env`: `SSO_MODE`, `SSO_REDIRECT_URI` (implicit callback-ul backend-ului; pentru frontend,
 ruta lui care apelează `/auth/sso/callback`), `JWT_ACCESS_TTL_MINUTES`, `JWT_REFRESH_TTL_DAYS`.
@@ -70,7 +96,8 @@ Fiecare cerere trece prin `get_current_user` (`app/routers/dependencies.py`), ca
 
 | Situație | Răspuns |
 |---|---|
-| fără antet `Authorization`, schemă diferită de `Bearer`, token alterat, expirat, semnat cu altă cheie, de alt tip (ex. cel de reînnoire) sau al unui utilizator care nu mai există | `401 UNAUTHENTICATED` (cu antetul `WWW-Authenticate: Bearer`) |
+| fără antet `Authorization`, schemă diferită de `Bearer`, token alterat, expirat, semnat cu altă cheie, de alt tip (ex. `state`-ul SSO) sau al unui utilizator care nu mai există | `401 UNAUTHENTICATED` (cu antetul `WWW-Authenticate: Bearer`) |
+| token al unei sesiuni încheiate (deconectare, token de reînnoire refolosit; după suspendare și reactivare) | `401 SESSION_ENDED` |
 | cont suspendat de un administrator | `403 ACCOUNT_SUSPENDED` (imediat, chiar și cu un token emis înainte) |
 | token valid, dar rolul nu are voie | `403 FORBIDDEN` |
 | token valid și rol permis | cererea se execută |
@@ -82,7 +109,8 @@ Fiecare cerere trece prin `get_current_user` (`app/routers/dependencies.py`), ca
   `/admin/...` inexistentă răspunde `401` fără token, `403` unui ne-administrator (nu aflăm ce există) și `404` unui
   administrator.
 - **Alte reguli pe rol**: `Depends(require_roles(UserRole.PROFESSOR, UserRole.ADMINISTRATOR))`.
-- **Endpoint-urile publice** sunt doar `/health`, `/auth/sso/login` și `/auth/sso/callback`.
+- **Endpoint-urile publice** sunt doar `/health`, `/auth/sso/login`, `/auth/sso/callback`, `/auth/refresh`,
+  `/sports`, `/amenities` și `/rules`.
   `tests/test_authorization.py` parcurge toate rutele din Swagger și pică dacă una nouă rămâne neprotejată.
 
 ### Profilul utilizatorului
@@ -93,17 +121,34 @@ Fiecare cerere trece prin `get_current_user` (`app/routers/dependencies.py`), ca
 | PATCH | `/users/me` | schimbă `firstName` și / sau `lastName` (rolul și e-mailul nu se schimbă) |
 | GET | `/users/me/quota?month=YYYY-MM` | rezervările lunii la preț redus (`Quota`, cu `nextPriceTier`) |
 | GET / PUT | `/users/me/notification-preferences` | preferințele de notificare (secțiunea 7) |
+| POST | `/users/me/push-devices` | înregistrează un dispozitiv pentru notificări push (secțiunea 7) |
+| DELETE | `/users/me/push-devices/{id}` | elimină un dispozitiv (`204`) |
 
 ## 3. Facilități și disponibilitate
 
 | Metodă | Cale | Ce face |
 |---|---|---|
 | GET | `/facilities?q=&sport=&amenities=&date=&includeUnavailable=&page=&pageSize=` | catalogul, cu filtre, starea curentă, prețurile (`pricing`), media evaluărilor (`rating`) și „următorul interval liber” |
+| GET | `/facilities/{id}` | o facilitate, în aceeași formă ca în catalog; una dezactivată are `status=closed`, una inexistentă → `404` |
 | GET | `/facilities/{id}/availability?from=&to=` | calendarul pe zile și ore (`free`, `booked`, `university_course`, `university_event`, `maintenance`, `past`, `closed`); implicit 7 zile de azi, maximum 14 |
 | GET | `/facilities/{id}/next-free-slots?limit=5` | următoarele intervale pe care utilizatorul curent le poate rezerva, în următoarele 14 zile (KAN-27); `limit` 1–20 |
 | GET | `/facilities/{id}/ratings?page=&pageSize=` | media și evaluările facilității, fără numele autorilor (KAN-108) |
 
 Calendarul arată, pentru fiecare interval, `capacity`, `freeSpots`, `waitlistAvailable` și `waitlistCount`.
+
+### Filtrele și regulamentul (publice)
+
+| Metodă | Cale | Ce face |
+|---|---|---|
+| GET | `/sports` | sporturile (`[{code, label}]`), pentru filtrul din catalog |
+| GET | `/amenities` | dotările (`[{code, label}]`) |
+| GET | `/rules` | regulamentul din „Ajutor și regulament”: `version`, `rules` (`code`, `title`, `description`) și `parameters` |
+
+Nu cer autentificare și pot fi păstrate de browser o oră (`Cache-Control: public, max-age=3600`). Codurile și
+etichetele sunt în `app/services/facility_catalog.py`. Textele regulilor (`app/services/rules_service.py`) folosesc
+valorile din configurare (durata intervalului, rezervările la preț redus, timpul pentru plată, anularea, reminderul,
+oferta din lista de așteptare), care apar și în `parameters`: `slotDurationMinutes`, `monthlyIncludedBookings`,
+`paymentTimeoutMinutes`, `currency`, `minCancellationNoticeHours`, `reminderLeadHours`, `timezone`.
 
 ## 4. Rezervări
 
@@ -116,6 +161,8 @@ Calendarul arată, pentru fiecare interval, `capacity`, `freeSpots`, `waitlistAv
 | PATCH | `/bookings/{id}` | mută rezervarea în alt interval |
 | POST | `/bookings/{id}/cancel` | anulează rezervarea (rămâne în istoric): `{booking, quotaRestored, waitlistNotified, refund}` |
 | POST | `/bookings/{id}/release-early` | eliberează anticipat restul unei rezervări în desfășurare (KAN-40) |
+| GET | `/bookings/quick-cancel/{token}` | linkul rapid din reminder: `{booking, canCancel, reasonIfNot}` (pasul de confirmare) |
+| POST | `/bookings/quick-cancel/{token}` | confirmă anularea prin linkul rapid (același răspuns ca `/cancel`) |
 | GET / PUT / DELETE | `/bookings/{id}/rating` | evaluarea facilității după rezervare (KAN-108, secțiunea 8) |
 
 ```json
@@ -133,6 +180,21 @@ POST /v1/bookings
 - anularea și mutarea se fac cu cel puțin 2 ore înainte (o rezervare neplătită se poate anula oricând);
 - studenții și cadrele didactice au 4 rezervări pe lună la preț redus, apoi preț întreg; publicul extern plătește
   mereu prețul întreg (secțiunea 5).
+
+### Anularea rapidă din reminder
+
+„Nu mai poți ajunge? Eliberează locul aici.” Reminderul din aplicație are butonul `quick_cancel` (secțiunea 7), cu
+`href` = `/bookings/quick-cancel/{token}`.
+
+- Token-ul este un JWT cu cheia lui proprie, legat de utilizator și de rezervare, și **expiră la începutul
+  rezervării** (`410 LINK_EXPIRED`). Nu se păstrează în baza de date.
+- Ambele endpoint-uri cer și autentificarea: un link copiat nu ajunge. Token-ul altui utilizator, alterat sau al
+  unei rezervări inexistente → `404`.
+- `GET` nu schimbă nimic: arată rezervarea și dacă mai poate fi anulată; dacă nu, `reasonIfNot` este codul pe care
+  l-ar da anularea (`CANCELLATION_WINDOW_EXPIRED`, `BOOKING_NOT_CANCELLABLE_IN_STATE`).
+- `POST` face exact ce face `POST /bookings/{id}/cancel`: cu cel puțin 2 ore înainte (`422
+  CANCELLATION_WINDOW_EXPIRED`), rambursare integrală, anunțul anulării, oferta pentru lista de așteptare. A doua
+  confirmare → `409 BOOKING_NOT_CANCELLABLE_IN_STATE`.
 
 ### Eliberarea anticipată (KAN-40)
 
@@ -241,10 +303,26 @@ NOTIFICATION_NOT_FOUND` ca una inexistentă.
   facilitatea, intrarea din lista de așteptare, incidentul).
 - `action`: pentru o ofertă din lista de așteptare încă deschisă – `accept_waitlist_offer` („Solicită mutarea la
   HH:MM” / „Rezervă intervalul de la HH:MM”, `href` = `/waitlist/{id}/accept`), împreună cu `offer` (intervalul
-  actual, cel oferit, `replacesNotAdds`, `offerExpiresAt`); pentru o rezervare confirmată care nu s-a încheiat –
+  actual, cel oferit, `replacesNotAdds`, `offerExpiresAt`); pentru un reminder, cât timp rezervarea se mai poate
+  anula (cu cel puțin 2 ore înainte) – `quick_cancel` („Nu mai poți ajunge? Eliberează locul”, `href` =
+  `/bookings/quick-cancel/{token}`, secțiunea 4); pentru o rezervare confirmată care nu s-a încheiat –
   `open_booking` („Vezi rezervarea”, `href` = `/bookings/{id}`); la notificările administratorilor –
   `open_admin_page` (`href` = pagina din zona de administrare a frontendului, vezi 9.9); altfel `null`.
 - O notificare deja citită își păstrează momentul primei citiri; `read-all` atinge doar notificările utilizatorului.
+
+### Dispozitivele pentru notificări push
+
+`POST /users/me/push-devices` cu `{"token": "…", "platform": "web" | "android" | "ios"}` înregistrează dispozitivul
+(`201`, cu `{id, platform, createdAt, lastSeenAt}`; token-ul nu se trimite înapoi). `DELETE
+/users/me/push-devices/{id}` îl elimină (`204`; un dispozitiv al altcuiva sau inexistent → `404`).
+
+- `token` este identificatorul dat de serviciul de push (FCM, APNs sau abonamentul Web Push): 1–4096 caractere,
+  fără caractere de control. Corpul nu acceptă alte câmpuri (`400`).
+- Același token trimis din nou actualizează înregistrarea; dacă era al altui cont (alt utilizator pe același
+  telefon), trece la contul curent, ca notificările unui cont să nu ajungă la altul.
+- Cel mult 20 de dispozitive per utilizator; la depășire se șterge cel înregistrat cel mai demult.
+- Backend-ul doar **păstrează** dispozitivele (`push_devices`): trimiterea efectivă are nevoie de un serviciu de
+  push și de cheile lui, care nu sunt configurate în proiect.
 
 ### Preferințele de notificare (KAN-52)
 
@@ -623,8 +701,9 @@ Doar administratori.
 - `q` caută în nume și e-mail, fără să țină cont de litere mari sau diacritice; `%` și `_` sunt text obișnuit.
   `role` = `student`, `professor`, `external`; `accessStatus` = `active`, `suspended`, `unverified`.
 - **Suspendarea** are efect imediat: orice cerere a contului (inclusiv cu un token emis înainte) primește
-  `403 ACCOUNT_SUSPENDED`, la fel și autentificarea SSO. Reactivarea deblochează contul imediat. Rezervările
-  existente se păstrează; un cont suspendat este sărit la ofertele din lista de așteptare.
+  `403 ACCOUNT_SUSPENDED`, la fel și autentificarea SSO. Toate sesiunile contului se încheie, deci după reactivare
+  utilizatorul se autentifică din nou (secțiunea 2). Rezervările existente se păstrează; un cont suspendat este
+  sărit la ofertele din lista de așteptare.
 - Reguli: conturile de administrator nu se pot suspenda (`409 ADMIN_ACCESS_PROTECTED`); un cont neconfirmat nu
   se poate activa sau suspenda de aici (`409 ACCOUNT_UNVERIFIED` – activarea ar ocoli confirmarea e-mailului);
   aceeași stare din nou → `409 ACCESS_UNCHANGED`. Rolul contului nu se schimbă.
@@ -817,11 +896,12 @@ Erorile de validare (400) au și `errors`: `[{ "field": "startTime", "message": 
 | Status | Coduri |
 |---|---|
 | 400 – Bad Request – date invalide | `INVALID_PRICING`, `INVALID_REDIRECT`, `INVALID_SSO_REQUEST`, `INVALID_SSO_STATE`, `VALIDATION_ERROR` |
-| 401 – Unauthorized – fără autentificare validă | `SSO_AUTHENTICATION_FAILED`, `UNAUTHENTICATED` |
+| 401 – Unauthorized – fără autentificare validă | `INVALID_REFRESH_TOKEN`, `REFRESH_TOKEN_REUSED`, `SESSION_ENDED`, `SSO_AUTHENTICATION_FAILED`, `UNAUTHENTICATED` |
 | 402 – Payment Required – card refuzat | `PAYMENT_DECLINED` |
 | 403 – Forbidden – fără drept de acces | `ACCOUNT_CONFLICT`, `ACCOUNT_DISABLED`, `ACCOUNT_NOT_ELIGIBLE`, `ACCOUNT_SUSPENDED`, `FORBIDDEN` |
 | 404 – Not Found | `NOTIFICATION_NOT_FOUND`, `NOT_FOUND`, `PHOTO_NOT_FOUND`, `RATING_NOT_FOUND` |
 | 409 – Conflict – starea resursei nu permite acțiunea | `ACCESS_UNCHANGED`, `ACCOUNT_UNVERIFIED`, `ACTIVITY_ALREADY_ENDED`, `ACTIVITY_CANCELLED`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ADMIN_ACCESS_PROTECTED`, `ALREADY_DELIVERED`, `ALREADY_ON_WAITLIST`, `BOOKING_ALREADY_RELEASED`, `BOOKING_CANCELLED`, `BOOKING_NOT_ACTIVE`, `BOOKING_NOT_CANCELLABLE_IN_STATE`, `BOOKING_NOT_FINISHED`, `BOOKING_NOT_PAID`, `FACILITY_ALREADY_INACTIVE`, `FACILITY_CAPACITY_CONFLICT`, `FACILITY_HAS_FUTURE_BOOKINGS`, `FACILITY_HOURS_CONFLICT`, `FACILITY_NAME_TAKEN`, `FACILITY_UNDER_MAINTENANCE`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `INCIDENT_OVERLAP`, `INVALID_BOOKING_STATE`, `INVALID_STATUS_TRANSITION`, `NO_ACTIVE_OFFER`, `OFFER_EXPIRED`, `PAYMENT_ALREADY_COMPLETED`, `PAYMENT_EXPIRED`, `PAYMENT_NOT_COMPLETED`, `PAYMENT_NOT_REFUNDABLE`, `PRICE_CHANGED`, `REPORT_NOT_EDITABLE`, `REPORT_STATUS_UNCHANGED`, `SLOT_ALREADY_BOOKED`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `SLOT_NO_LONGER_AVAILABLE`, `USER_ALREADY_BOOKED`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT` |
+| 410 – Gone – link expirat | `LINK_EXPIRED` |
 | 413 – Payload Too Large – fișier prea mare | `FILE_TOO_LARGE`, `PHOTO_TOO_LARGE` |
 | 422 – Unprocessable Entity – încalcă o regulă de business | `ACTIVITY_ALREADY_STARTED`, `BOOKING_NOT_IN_PROGRESS`, `CANCELLATION_WINDOW_EXPIRED`, `CHANNEL_UNAVAILABLE`, `CONFIRMATION_REQUIRED`, `DUPLICATE_CATEGORY`, `EMPTY_FILE`, `IMPORT_HAS_ERRORS`, `INVALID_BOOKING`, `INVALID_CSV_HEADER`, `INVALID_PHOTO`, `INVALID_RECURRENCE`, `INVALID_TIME_RANGE`, `IN_APP_REQUIRED`, `MODIFICATION_WINDOW_EXPIRED`, `OUTSIDE_OPENING_HOURS`, `SAFETY_CONFIRMATION_REQUIRED`, `SLOT_IN_THE_PAST`, `TOO_MANY_ROWS`, `URGENT_CHANNEL_REQUIRED` |
 | 429 – Too Many Requests – limită depășită | `PAYMENT_ATTEMPTS_EXCEEDED`, `REPORT_LIMIT_REACHED` |
@@ -845,9 +925,7 @@ Backend-ul îl respectă; diferențele sunt doar adăugiri sau lucruri încă ne
 | Rapoarte | `GET /admin/reports/occupancy` (KAN-112), `GET /admin/reports/monthly`, `POST /admin/reports/monthly/send-now` (KAN-113) |
 | Activități USV | `POST /admin/activities/import/preview`, `POST /admin/activities/import` (KAN-106) |
 
-**Din contract, încă neimplementate**: `/auth/external/*` (contul pentru public extern, KAN-20), `/auth/refresh`,
-`/auth/logout`, `/bookings/quick-cancel/{token}`, `GET /facilities/{id}`, `GET /sports`, `GET /amenities`,
-`GET /rules`, `/users/me/push-devices`.
+**Din contract, încă neimplementate**: `/auth/external/*` (contul pentru public extern, KAN-20).
 
 **Alte diferențe**:
 
@@ -860,6 +938,9 @@ Backend-ul îl respectă; diferențele sunt doar adăugiri sau lucruri încă ne
 - Lista de așteptare nu are statusul intermediar `awaiting_transfer`: acceptarea se face într-o singură tranzacție.
 - `GET /users/me` nu are `faculty`, `department`, `campus`, `mobileNumber` (nu există în baza de date).
 - Răspunsul `GET /auth/sso/callback` are în plus `redirectTo` (ruta cerută la autentificare).
+- `POST /users/me/push-devices` întoarce dispozitivul creat (`id`, necesar la ștergere); contractul nu are corp la `201`.
+- `GET /rules` are reguli și pentru plată și lista de așteptare; `reminderLeadHours` este 2 (setarea
+  `REMINDER_LEAD_MINUTES`), nu 24 ca în exemplul din contract.
 - Tipuri noi în `AuditEventType` și `NotificationCategory` (ex. `facility_created`, `report_status_changed`,
   `report_update`, `facility_report_new`, `delivery_failed`): contractul are doar valorile inițiale.
 - `AdminPreferences` are doar `inAppNotifications`: opțiunile pe e-mail din contract (`emailIncidentsAndCancellations`,
