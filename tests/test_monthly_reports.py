@@ -65,7 +65,7 @@ def test_on_the_first_day_every_admin_gets_last_months_report(db, clock, outbox)
     assert (item.status, item.attempts, item.sent_at) == (DeliveryStatus.SENT, 1, FIRST)
 
     [message] = outbox["messages"]
-    assert message["To"] == "Administrator Baza Sportiva <admin@usv.ro>"
+    assert message["To"] == "Administrator Baza Sportiva <admin@usm.ro>"
     assert message["Subject"] == "USV Sport · Raportul de activitate – ianuarie 2030"
     [attachment] = list(message.iter_attachments())
     assert attachment.get_filename() == "raport-activitate-2030-01.pdf"
@@ -186,7 +186,7 @@ def test_send_now_goes_only_to_the_current_admin(client, db, outbox):
     assert response.status_code == 200, response.text
     assert response.json() == {
         "month": "2029-12",
-        "sentTo": "admin@usv.ro",
+        "sentTo": "admin@usm.ro",
         "delivered": True,
     }
     assert "decembrie 2029" in outbox["messages"][0]["Subject"]
@@ -253,5 +253,5 @@ def test_with_smtp_the_report_goes_through_the_mail_server(db, clock, monkeypatc
     monkeypatch.setattr("app.services.notification_senders.smtplib.SMTP", FakeSMTP)
     run(db)
     [message] = sent
-    assert message["To"].endswith("<admin@usv.ro>")
+    assert message["To"].endswith("<admin@usm.ro>")
     assert rows(db)[0].status == DeliveryStatus.SENT

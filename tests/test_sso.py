@@ -168,7 +168,7 @@ def test_professor_gets_professor_role(client):
 
 
 def test_administrator_keeps_administrator_role(client):
-    body = sign_in(client, "admin@usv.ro").json()
+    body = sign_in(client, "admin@usm.ro").json()
     assert body["user"]["id"] == ADMIN
     assert body["user"]["role"] == "administrator"
     assert decode_access_token(body["accessToken"])["role"] == "administrator"
@@ -371,7 +371,7 @@ def test_role_for_identity(email, affiliations, expected):
 
 def test_administrator_is_never_assigned_from_identity():
     for affiliations in (("admin",), ("administrator",), ("staff", "faculty")):
-        identity = SsoIdentity("admin@usv.ro", "A", "B", affiliations)
+        identity = SsoIdentity("admin@usm.ro", "A", "B", affiliations)
         assert role_for_identity(identity) != UserRole.ADMINISTRATOR
 
 

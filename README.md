@@ -106,9 +106,19 @@ SSO-ul real al universității nu este disponibil, așa că în dezvoltare se fo
 4. În Swagger apasă **Authorize** și lipește token-ul. Token-ul este valabil 60 de minute; cu `refreshToken`
    din același răspuns, `POST /v1/auth/refresh` dă unul nou, iar `POST /v1/auth/logout` încheie sesiunea.
 
-Studenții și cadrele didactice își pot crea și un cont cu e-mail și parolă (`POST /v1/auth/register`, apoi
-`POST /v1/auth/login`), folosit de pagina „Cont USV” din frontend; administratorii intră doar prin SSO. Pentru
-frontend, în `.env.local`: `VITE_API_BASE_URL=http://localhost:8000/v1`.
+**Cu e-mail și parolă** (pagina „Cont USV” din frontend; în `.env.local` al frontend-ului:
+`VITE_API_BASE_URL=http://localhost:8000/v1`):
+
+- studenții și cadrele didactice își creează singuri contul (`POST /v1/auth/register`, apoi `POST /v1/auth/login`);
+- **administratorul** nu își poate crea cont din aplicație. Parola i se setează din terminal, din folderul
+  proiectului, cu `.venv` activat (parola se cere de două ori și nu apare pe ecran; cel puțin 12 caractere):
+
+  ```
+  python -m app.cli seteaza-parola admin@usm.ro
+  ```
+
+  Aceeași comandă setează parola oricărui cont existent (de exemplu `andrei.munteanu@student.usv.ro`, pentru
+  testare); conturile din datele de pornire nu au parolă până atunci.
 
 Toate endpoint-urile cer token, în afară de `/health`, `/auth/sso/*`, `/auth/register`, `/auth/login`,
 `/auth/refresh`, `/sports`, `/amenities` și `/rules`. Zona `/admin/*` este doar pentru administratori. Detalii: [docs/api.md](docs/api.md#2-autentificare-și-roluri).

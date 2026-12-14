@@ -9,6 +9,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
+from app.cli import set_password
 from app.core.passwords import hash_password, is_password_hash, verify_password
 from app.core.security import decode_access_token
 from app.core.time import now_local
@@ -209,21 +210,30 @@ def test_suspended_account_cannot_log_in(client, db):
     assert response.json()["code"] == "ACCOUNT_SUSPENDED"
 
 
-def test_administrator_must_use_sso(client, db):
-    """Chiar dacă un administrator ar avea o parolă locală, intră doar prin SSO."""
-    admin = db.get(User, ADMIN)
-    admin.password_hash = hash_password(PASSWORD)
-    db.commit()
-    response = login(client, "admin@usv.ro", PASSWORD)
-    assert response.status_code == 403
-    assert response.json()["code"] == "SSO_REQUIRED"
-    assert db.scalars(select(AuthSession)).first() is None
-    # Fără parola corectă, administratorul primește același 401 ca oricine.
-    assert login(client, "admin@usv.ro", "ParolaGresita1").status_code == 401
+def test_administrator_logs_in_with_the_password_set_from_the_cli(client, db):
+    """Administratorul primește parola doar din `python -m app.cli`, apoi intră din
+    aceeași pagină ca ceilalți și ajunge la zona de administrare."""
+    assert login(client, "admin@usm.ro", "ParolaAdmin2026!").status_code == 401
+    set_password(db, "admin@usm.ro", "ParolaAdmin2026!")
+
+    response = login(client, "Admin@USM.ro", "ParolaAdmin2026!")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["user"]["role"] == "administrator"
+    auth = {"Authorization": f"Bearer {body['token']}"}
+    assert client.get("/v1/admin/users", headers=auth).status_code == 200
+    assert login(client, "admin@usm.ro", "ParolaGresita1").status_code == 401
     db.expire_all()
     admin = db.get(User, ADMIN)
     admin.password_hash = "!seed-fara-login"
     db.commit()
+
+
+def test_nobody_can_register_as_administrator(client, db):
+    """Înregistrarea dă doar rolul din adresă; adresa administratorului e ocupată."""
+    assert register(client, email="admin@usm.ro").status_code == 409
+    body = register(client, email="alt.admin@usm.ro").json()
+    assert body["user"]["role"] == "professor"
 
 
 @pytest.mark.parametrize(

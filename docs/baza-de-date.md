@@ -175,7 +175,7 @@ pentru orice scriere: cereri simultane, scripturi sau modificări din pgAdmin.
 - `monthly_report_emails`: un rând per (lună, administrator), deci raportul lunar pleacă o singură dată.
 - `auth_sessions`: se păstrează doar amprenta SHA-256 a token-ului de reînnoire (`refresh_token_hash`, unică, 64 de
   caractere hexazecimale – `ck_auth_sessions_hash`), plus amprenta celui anterior (`previous_token_hash`), ca
-  refolosirea unui token rotit să fie recunoscută. `revoked_at` și `revoked_reason` (`logout`, `reuse`, `suspended`,
+  refolosirea unui token rotit să fie recunoscută. `revoked_at` și `revoked_reason` (`logout`, `reuse`, `suspended`, `password_changed`,
   `limit`) sunt fie amândouă completate, fie amândouă goale (`ck_auth_sessions_revoked`). Sesiunile vechi le
   șterge procesul din fundal.
 - Ștergerea unui utilizator îi șterge și sesiunile (`ON DELETE CASCADE`).
@@ -241,10 +241,12 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
 | `andrei.munteanu@student.usv.ro` | student |
 | `daria.stan@student.usv.ro` | student |
 | `elena.rusu@usm.ro` | cadru didactic |
-| `admin@usv.ro` | administrator |
+| `admin@usm.ro` | administrator |
 | `vlad.ciobanu@example.com` | public extern |
 
-Conturile nu au parolă: autentificarea se face prin SSO-ul simulat (vezi [README](../README.md#autentificare-pentru-testare)).
+Conturile nu au parolă: autentificarea se face prin SSO-ul simulat sau, după `python -m app.cli seteaza-parola <email>`,
+cu e-mail și parolă (vezi [README](../README.md#autentificare-pentru-testare)). Administratorul este `admin@usm.ro`
+(adresă de cadru didactic, ca să fie acceptată de pagina „Cont USV” din frontend).
 
 | Facilitate | Capacitate | Preț întreg / redus (lei / oră) |
 |---|---|---|

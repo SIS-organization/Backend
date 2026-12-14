@@ -10,8 +10,10 @@ Reguli:
   deja cont (creat prin SSO, din datele de pornire sau înregistrat înainte) NU poate
   primi o parolă de aici: altfel oricine ar putea prelua contul altcuiva. Când se va
   adăuga confirmarea pe e-mail, conturile existente vor putea primi și parolă.
-- **Administratorii intră doar prin SSO**: chiar cu parola corectă, un cont de
-  administrator primește 403 `SSO_REQUIRED`.
+- **Administratorii nu își pot crea cont de aici** (rolul se stabilește din adresă:
+  student sau cadru didactic). Un administrator existent primește parola doar din
+  linia de comandă, pe server: `python -m app.cli seteaza-parola <email>`
+  (`app/cli.py`), apoi intră din aceeași pagină ca ceilalți.
 - Răspunsul pentru „cont inexistent”, „cont fără parolă” și „parolă greșită” este
   același (401 `INVALID_CREDENTIALS`), iar verificarea durează la fel de mult,
   deci nu se poate afla ce adrese au cont.
@@ -140,12 +142,6 @@ class PasswordAuthService:
         # Parola este corectă: abia acum spunem de ce nu se poate intra.
         user.failed_login_attempts = 0
         user.login_locked_until = None
-        if user.role == UserRole.ADMINISTRATOR:
-            self.db.commit()
-            raise ForbiddenError(
-                "Conturile de administrator intră doar prin SSO-ul USV.",
-                code="SSO_REQUIRED",
-            )
         if user.role == UserRole.EXTERNAL:
             self.db.commit()
             raise ForbiddenError(

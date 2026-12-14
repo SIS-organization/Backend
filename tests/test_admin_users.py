@@ -132,8 +132,9 @@ def test_external_active_is_verified(client):
     [
         ("andrei", [ANDREI]),
         ("MUNTEANU", [ANDREI]),
-        ("@usv.ro", [ADMIN]),  # e-mail
-        ("@usm.ro", [ELENA]),  # cadrele didactice
+        ("admin@", [ADMIN]),  # e-mail
+        ("rusu@usm.ro", [ELENA]),
+        ("@usm.ro", [ADMIN, ELENA]),  # cadrele didactice și administratorul
         ("example.com", [VLAD]),
         ("  daria  ", [DARIA]),
         ("%", []),

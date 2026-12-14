@@ -84,8 +84,12 @@ Varianta folosită acum de pagina „Cont USV” din frontend, alături de SSO. 
 - După 5 parole greșite consecutive, autentificarea cu parolă a contului se blochează 15 minute (`429
   LOGIN_LOCKED`, cu `extensions.retryAfterSeconds`); o autentificare reușită resetează contorul. SSO-ul nu este
   afectat de blocare.
-- Abia după parola corectă: administrator → `403 SSO_REQUIRED` (administratorii intră doar prin SSO), cont de
-  public extern → `403 EXTERNAL_ACCOUNT`, cont suspendat → `403 ACCOUNT_SUSPENDED`.
+- Abia după parola corectă: cont de public extern → `403 EXTERNAL_ACCOUNT`, cont suspendat → `403 ACCOUNT_SUSPENDED`.
+- **Administratorii** intră din aceeași pagină, dar nu își pot crea cont de aici: înregistrarea dă doar rolul din
+  adresă (student sau cadru didactic), iar adresa unui cont existent este refuzată. Parola unui administrator se
+  setează doar pe server: `python -m app.cli seteaza-parola <email>` (`app/cli.py`), cu cel puțin 12 caractere,
+  citită de la tastatură fără să fie afișată. Comanda funcționează pentru orice cont existent (nu și pentru publicul
+  extern), resetează blocarea și încheie sesiunile deschise ale contului.
 - Parola se păstrează doar ca hash scrypt, cu sare aleatoare (`app/core/passwords.py`), în `users.password_hash`.
   Conturile doar SSO au acolo un marcaj care nu se potrivește cu nicio parolă.
 
@@ -912,7 +916,7 @@ Erorile de validare (400) au și `errors`: `[{ "field": "startTime", "message": 
 | 400 – Bad Request – date invalide | `INVALID_PRICING`, `INVALID_REDIRECT`, `INVALID_SSO_REQUEST`, `INVALID_SSO_STATE`, `VALIDATION_ERROR` |
 | 401 – Unauthorized – fără autentificare validă | `INVALID_CREDENTIALS`, `INVALID_REFRESH_TOKEN`, `REFRESH_TOKEN_REUSED`, `SESSION_ENDED`, `SSO_AUTHENTICATION_FAILED`, `UNAUTHENTICATED` |
 | 402 – Payment Required – card refuzat | `PAYMENT_DECLINED` |
-| 403 – Forbidden – fără drept de acces | `ACCOUNT_CONFLICT`, `ACCOUNT_DISABLED`, `ACCOUNT_NOT_ELIGIBLE`, `ACCOUNT_SUSPENDED`, `EXTERNAL_ACCOUNT`, `FORBIDDEN`, `SSO_REQUIRED` |
+| 403 – Forbidden – fără drept de acces | `ACCOUNT_CONFLICT`, `ACCOUNT_DISABLED`, `ACCOUNT_NOT_ELIGIBLE`, `ACCOUNT_SUSPENDED`, `EXTERNAL_ACCOUNT`, `FORBIDDEN` |
 | 404 – Not Found | `NOTIFICATION_NOT_FOUND`, `NOT_FOUND`, `PHOTO_NOT_FOUND`, `RATING_NOT_FOUND` |
 | 409 – Conflict – starea resursei nu permite acțiunea | `ACCESS_UNCHANGED`, `ACCOUNT_UNVERIFIED`, `ACTIVITY_ALREADY_ENDED`, `ACTIVITY_CANCELLED`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ADMIN_ACCESS_PROTECTED`, `ALREADY_DELIVERED`, `ALREADY_ON_WAITLIST`, `BOOKING_ALREADY_RELEASED`, `BOOKING_CANCELLED`, `BOOKING_NOT_ACTIVE`, `BOOKING_NOT_CANCELLABLE_IN_STATE`, `BOOKING_NOT_FINISHED`, `BOOKING_NOT_PAID`, `EMAIL_ALREADY_REGISTERED`, `FACILITY_ALREADY_INACTIVE`, `FACILITY_CAPACITY_CONFLICT`, `FACILITY_HAS_FUTURE_BOOKINGS`, `FACILITY_HOURS_CONFLICT`, `FACILITY_NAME_TAKEN`, `FACILITY_UNDER_MAINTENANCE`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `INCIDENT_OVERLAP`, `INVALID_BOOKING_STATE`, `INVALID_STATUS_TRANSITION`, `NO_ACTIVE_OFFER`, `OFFER_EXPIRED`, `PAYMENT_ALREADY_COMPLETED`, `PAYMENT_EXPIRED`, `PAYMENT_NOT_COMPLETED`, `PAYMENT_NOT_REFUNDABLE`, `PRICE_CHANGED`, `REPORT_NOT_EDITABLE`, `REPORT_STATUS_UNCHANGED`, `SLOT_ALREADY_BOOKED`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `SLOT_NO_LONGER_AVAILABLE`, `USER_ALREADY_BOOKED`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT` |
 | 410 – Gone – link expirat | `LINK_EXPIRED` |

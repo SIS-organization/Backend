@@ -290,7 +290,7 @@ def test_token_from_sso_login_works_on_the_api(client):
         == 403
     )
 
-    admin = sign_in(client, "admin@usv.ro").json()
+    admin = sign_in(client, "admin@usm.ro").json()
     assert (
         client.get("/v1/admin/x", headers=bearer(admin["accessToken"])).status_code
         == 404
