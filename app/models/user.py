@@ -27,6 +27,10 @@ class User(TimestampMixin, Base):
         pg_enum(AccessStatus, "access_status"), default=AccessStatus.ACTIVE
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    # Autentificarea cu parolă: încercările greșite consecutive și blocarea
+    # temporară după prea multe (vezi app/services/password_auth_service.py).
+    failed_login_attempts: Mapped[int] = mapped_column(default=0)
+    login_locked_until: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
     @property
     def full_name(self) -> str:

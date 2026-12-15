@@ -51,7 +51,7 @@ MOCK_ACCOUNTS: tuple[MockAccount, ...] = (
         "Cadru didactic",
     ),
     MockAccount(
-        SsoIdentity("admin@usv.ro", "Administrator", "Baza Sportiva", ("staff",)),
+        SsoIdentity("admin@usm.ro", "Administrator", "Baza Sportiva", ("staff",)),
         "Administrator (rolul vine din baza de date)",
     ),
     MockAccount(

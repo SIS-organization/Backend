@@ -1,5 +1,6 @@
-"""Autentificare: SSO (/auth/sso/login, /auth/sso/callback), reînnoirea
-token-ului (/auth/refresh) și deconectarea (/auth/logout)."""
+"""Autentificare: SSO (/auth/sso/login, /auth/sso/callback), contul USV cu
+e-mail și parolă (/auth/register, /auth/login), reînnoirea token-ului
+(/auth/refresh) și deconectarea (/auth/logout)."""
 
 from typing import Annotated
 
@@ -8,8 +9,15 @@ from fastapi.responses import RedirectResponse
 
 from app.core.config import get_settings
 from app.routers.dependencies import CurrentSessionId, CurrentUser, DbSession
-from app.schemas.auth import AuthTokens, RefreshRequest
+from app.schemas.auth import (
+    AuthTokens,
+    PasswordAuthTokens,
+    PasswordLoginRequest,
+    PasswordRegisterRequest,
+    RefreshRequest,
+)
 from app.services.auth_service import AuthService
+from app.services.password_auth_service import PasswordAuthService
 from app.services.session_service import SessionService
 from app.services.sso import SsoProvider, build_sso_provider
 
@@ -88,6 +96,54 @@ def sso_callback(
 ) -> AuthTokens:
     _no_store(response)
     return AuthService(db, provider, get_settings()).complete_login(code, state)
+
+
+@router.post(
+    "/register",
+    response_model=PasswordAuthTokens,
+    status_code=status.HTTP_201_CREATED,
+    summary="Creează un cont USV cu e-mail și parolă",
+    description=(
+        "Pentru adresele `@student.usv.ro` (student) și `@usm.ro` (cadru didactic). "
+        "Parola are 8–128 caractere. Contul este autentificat imediat (aceleași "
+        "token-uri ca la SSO, plus `token` = `accessToken`). Adresa nu se confirmă "
+        "pe e-mail, deci o adresă care are deja cont (inclusiv creat prin SSO) "
+        "primește 409 `EMAIL_ALREADY_REGISTERED`."
+    ),
+    responses={
+        400: {"description": "Date invalide (adresă neinstituțională, parolă scurtă)."},
+        409: {"description": "Există deja un cont cu această adresă."},
+    },
+)
+def register(
+    body: PasswordRegisterRequest, response: Response, db: DbSession
+) -> PasswordAuthTokens:
+    _no_store(response)
+    return PasswordAuthService(db).register(body)
+
+
+@router.post(
+    "/login",
+    response_model=PasswordAuthTokens,
+    summary="Autentificare USV cu e-mail și parolă",
+    description=(
+        "Pentru conturile create cu `/auth/register`. Cont inexistent, fără parolă "
+        "(doar SSO) sau parolă greșită → același 401 `INVALID_CREDENTIALS`. După 5 "
+        "parole greșite consecutive, 15 minute de blocare (429 `LOGIN_LOCKED`). "
+        "Administratorii intră doar prin SSO (403 `SSO_REQUIRED`); cont suspendat → "
+        "403 `ACCOUNT_SUSPENDED`."
+    ),
+    responses={
+        401: {"description": "E-mail sau parolă greșite."},
+        403: {"description": "Administrator (doar SSO), cont extern sau suspendat."},
+        429: {"description": "Prea multe încercări greșite."},
+    },
+)
+def login(
+    body: PasswordLoginRequest, response: Response, db: DbSession
+) -> PasswordAuthTokens:
+    _no_store(response)
+    return PasswordAuthService(db).login(body)
 
 
 @router.post(

@@ -17,7 +17,7 @@ că cele două sunt identice.
 
 | Tabel | Ce păstrează |
 |---|---|
-| `users` | conturile: e-mail, nume, rol (`student`, `professor`, `external`, `administrator`), starea accesului, ultima autentificare |
+| `users` | conturile: e-mail, nume, rol (`student`, `professor`, `external`, `administrator`), starea accesului, ultima autentificare, parola (hash) și blocarea după parole greșite |
 | `facilities` | facilitățile: tip, capacitate, program, sporturi, dotări, prețuri, activă / dezactivată |
 | `bookings` | rezervările: intervalul, starea, anularea (cine și de ce), mutarea (`replaced_booking_id`), tariful și prețul, reminderul |
 | `blocked_slots` | intervalele care nu pot fi rezervate: aparițiile activităților USV și închiderile de mentenanță |
@@ -175,10 +175,13 @@ pentru orice scriere: cereri simultane, scripturi sau modificări din pgAdmin.
 - `monthly_report_emails`: un rând per (lună, administrator), deci raportul lunar pleacă o singură dată.
 - `auth_sessions`: se păstrează doar amprenta SHA-256 a token-ului de reînnoire (`refresh_token_hash`, unică, 64 de
   caractere hexazecimale – `ck_auth_sessions_hash`), plus amprenta celui anterior (`previous_token_hash`), ca
-  refolosirea unui token rotit să fie recunoscută. `revoked_at` și `revoked_reason` (`logout`, `reuse`, `suspended`,
+  refolosirea unui token rotit să fie recunoscută. `revoked_at` și `revoked_reason` (`logout`, `reuse`, `suspended`, `password_changed`,
   `limit`) sunt fie amândouă completate, fie amândouă goale (`ck_auth_sessions_revoked`). Sesiunile vechi le
   șterge procesul din fundal.
 - Ștergerea unui utilizator îi șterge și sesiunile (`ON DELETE CASCADE`).
+- `users.password_hash`: hash scrypt pentru conturile USV cu parolă (`scrypt$…`) sau un marcaj pentru conturile doar
+  SSO (`!sso-fara-parola`, `!seed-fara-login`), care nu se potrivește cu nicio parolă. `failed_login_attempts` (≥ 0,
+  `ck_users_failed_logins`) și `login_locked_until` țin blocarea după prea multe parole greșite.
 
 ## 4. Migrări Alembic
 
@@ -208,8 +211,8 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
   valorile noi pentru notificările și jurnalul sesizărilor (KAN-109); `0004` – trimiterile raportului lunar (KAN-113);
   `0005` – notificările administratorilor doar în aplicație (scoate opțiunile pe e-mail din `admin_preferences`,
   adaugă categoriile `facility_report_new` și `delivery_failed`); `0006` – sesiunile de autentificare
-  (`auth_sessions`).
-- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0007` creează fișierul migrării;
+  (`auth_sessions`); `0007` – autentificarea cu parolă (`users.failed_login_attempts`, `users.login_locked_until`).
+- **O schimbare nouă de schemă**: `alembic revision -m "descriere" --rev-id 0008` creează fișierul migrării;
   aceeași schimbare se face și în `database/schema.sql`. `alembic revision --autogenerate` compară cu modelele
   SQLAlchemy, dar nu vede triggerele și funcțiile, deci o migrare generată se verifică de mână.
 - **Scripturile vechi din `database/migrations/`** (2026-11-19 … 2026-12-11) sunt incluse toate în revizia
@@ -238,10 +241,12 @@ Schema bazei de date este versionată cu Alembic. Configurarea este în `alembic
 | `andrei.munteanu@student.usv.ro` | student |
 | `daria.stan@student.usv.ro` | student |
 | `elena.rusu@usm.ro` | cadru didactic |
-| `admin@usv.ro` | administrator |
+| `admin@usm.ro` | administrator |
 | `vlad.ciobanu@example.com` | public extern |
 
-Conturile nu au parolă: autentificarea se face prin SSO-ul simulat (vezi [README](../README.md#autentificare-pentru-testare)).
+Conturile nu au parolă: autentificarea se face prin SSO-ul simulat sau, după `python -m app.cli seteaza-parola <email>`,
+cu e-mail și parolă (vezi [README](../README.md#autentificare-pentru-testare)). Administratorul este `admin@usm.ro`
+(adresă de cadru didactic, ca să fie acceptată de pagina „Cont USV” din frontend).
 
 | Facilitate | Capacitate | Preț întreg / redus (lei / oră) |
 |---|---|---|

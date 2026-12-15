@@ -22,7 +22,7 @@ forma exactă a cererilor și răspunsurilor, Swagger este sursa de adevăr.
 
 | Subiect | Regulă |
 |---|---|
-| Autentificare | antetul `Authorization: Bearer <JWT>` pe toate endpoint-urile, în afară de `/health`, `/auth/sso/*`, `/auth/refresh`, `/sports`, `/amenities` și `/rules` (vezi secțiunea 2) |
+| Autentificare | antetul `Authorization: Bearer <JWT>` pe toate endpoint-urile, în afară de `/health`, `/auth/sso/*`, `/auth/register`, `/auth/login`, `/auth/refresh`, `/sports`, `/amenities` și `/rules` (vezi secțiunea 2) |
 | JSON | câmpurile sunt în `camelCase` (`startTime`, `facilityId`); câmpurile necunoscute sunt refuzate acolo unde contractul o cere |
 | Ore | ISO 8601 cu offset (`2030-01-08T10:00:00+02:00`); în baza de date se păstrează ora locală (Europe/Bucharest). O oră fără offset este considerată oră locală |
 | Paginare | `page` (de la 1) și `pageSize` (de obicei max. 100); răspunsul are `page`, `pageSize`, `totalItems`, `totalPages` |
@@ -60,6 +60,40 @@ astfel în baza de date.
 valabilitate 60 de minute (`JWT_ACCESS_TTL_MINUTES`). Token-ul de acces are și `sid`, sesiunea din care face parte.
 Fiecare tip de JWT (acces, `state`, cod SSO, linkul de anulare rapidă) are o cheie derivată proprie, deci nu pot fi
 folosite unul în locul altuia.
+
+### Contul USV cu e-mail și parolă
+
+Varianta folosită acum de pagina „Cont USV” din frontend, alături de SSO. Doar pentru adresele instituționale:
+`@student.usv.ro` → student, `@usm.ro` → cadru didactic.
+
+| Metodă | Cale | Ce face |
+|---|---|---|
+| POST | `/auth/register` | `{email, password, firstName, lastName}` → contul nou, autentificat imediat (`201`) |
+| POST | `/auth/login` | `{email, password}` → token-urile |
+
+- Răspunsul este `AuthTokens` (ca la SSO: `accessToken`, `refreshToken`, `expiresIn`, `user`) plus `token`, egal cu
+  `accessToken`, câmpul citit de frontend. Fiecare autentificare deschide o sesiune, deci `/auth/refresh` și
+  `/auth/logout` funcționează la fel.
+- Parola are 8–128 caractere și nu poate fi doar din spații; numele au 1–50 de caractere. Adresa se salvează cu
+  litere mici. Câmpuri în plus sau date invalide → `400`.
+- **Adresa nu se confirmă pe e-mail** (deocamdată). De aceea o adresă care are deja cont – creat prin SSO, din
+  datele de pornire sau înregistrat înainte – nu poate primi parolă de aici: `409 EMAIL_ALREADY_REGISTERED`.
+  Altfel oricine ar putea pune o parolă pe contul altcuiva. Conturile existente intră în continuare prin SSO.
+- Cont inexistent, cont fără parolă (doar SSO) și parolă greșită primesc același `401 INVALID_CREDENTIALS`, iar
+  verificarea durează la fel de mult: răspunsul nu arată ce adrese au cont.
+- După 5 parole greșite consecutive, autentificarea cu parolă a contului se blochează 15 minute (`429
+  LOGIN_LOCKED`, cu `extensions.retryAfterSeconds`); o autentificare reușită resetează contorul. SSO-ul nu este
+  afectat de blocare.
+- Abia după parola corectă: cont de public extern → `403 EXTERNAL_ACCOUNT`, cont suspendat → `403 ACCOUNT_SUSPENDED`.
+- **Administratorii** intră din aceeași pagină, dar nu își pot crea cont de aici: înregistrarea dă doar rolul din
+  adresă (student sau cadru didactic), iar adresa unui cont existent este refuzată. Parola unui administrator se
+  setează doar pe server: `python -m app.cli seteaza-parola <email>` (`app/cli.py`), cu cel puțin 12 caractere,
+  citită de la tastatură fără să fie afișată. Comanda funcționează pentru orice cont existent (nu și pentru publicul
+  extern), resetează blocarea și încheie sesiunile deschise ale contului.
+- Parola se păstrează doar ca hash scrypt, cu sare aleatoare (`app/core/passwords.py`), în `users.password_hash`.
+  Conturile doar SSO au acolo un marcaj care nu se potrivește cu nicio parolă.
+
+Pentru frontend: `VITE_API_BASE_URL=http://localhost:8000/v1` în `.env.local`.
 
 ### Sesiunea: reînnoirea și deconectarea
 
@@ -109,8 +143,8 @@ Fiecare cerere trece prin `get_current_user` (`app/routers/dependencies.py`), ca
   `/admin/...` inexistentă răspunde `401` fără token, `403` unui ne-administrator (nu aflăm ce există) și `404` unui
   administrator.
 - **Alte reguli pe rol**: `Depends(require_roles(UserRole.PROFESSOR, UserRole.ADMINISTRATOR))`.
-- **Endpoint-urile publice** sunt doar `/health`, `/auth/sso/login`, `/auth/sso/callback`, `/auth/refresh`,
-  `/sports`, `/amenities` și `/rules`.
+- **Endpoint-urile publice** sunt doar `/health`, `/auth/sso/login`, `/auth/sso/callback`, `/auth/register`,
+  `/auth/login`, `/auth/refresh`, `/sports`, `/amenities` și `/rules`.
   `tests/test_authorization.py` parcurge toate rutele din Swagger și pică dacă una nouă rămâne neprotejată.
 
 ### Profilul utilizatorului
@@ -880,15 +914,15 @@ Erorile de validare (400) au și `errors`: `[{ "field": "startTime", "message": 
 | Status | Coduri |
 |---|---|
 | 400 – Bad Request – date invalide | `INVALID_PRICING`, `INVALID_REDIRECT`, `INVALID_SSO_REQUEST`, `INVALID_SSO_STATE`, `VALIDATION_ERROR` |
-| 401 – Unauthorized – fără autentificare validă | `INVALID_REFRESH_TOKEN`, `REFRESH_TOKEN_REUSED`, `SESSION_ENDED`, `SSO_AUTHENTICATION_FAILED`, `UNAUTHENTICATED` |
+| 401 – Unauthorized – fără autentificare validă | `INVALID_CREDENTIALS`, `INVALID_REFRESH_TOKEN`, `REFRESH_TOKEN_REUSED`, `SESSION_ENDED`, `SSO_AUTHENTICATION_FAILED`, `UNAUTHENTICATED` |
 | 402 – Payment Required – card refuzat | `PAYMENT_DECLINED` |
-| 403 – Forbidden – fără drept de acces | `ACCOUNT_CONFLICT`, `ACCOUNT_DISABLED`, `ACCOUNT_NOT_ELIGIBLE`, `ACCOUNT_SUSPENDED`, `FORBIDDEN` |
+| 403 – Forbidden – fără drept de acces | `ACCOUNT_CONFLICT`, `ACCOUNT_DISABLED`, `ACCOUNT_NOT_ELIGIBLE`, `ACCOUNT_SUSPENDED`, `EXTERNAL_ACCOUNT`, `FORBIDDEN` |
 | 404 – Not Found | `NOTIFICATION_NOT_FOUND`, `NOT_FOUND`, `PHOTO_NOT_FOUND`, `RATING_NOT_FOUND` |
-| 409 – Conflict – starea resursei nu permite acțiunea | `ACCESS_UNCHANGED`, `ACCOUNT_UNVERIFIED`, `ACTIVITY_ALREADY_ENDED`, `ACTIVITY_CANCELLED`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ADMIN_ACCESS_PROTECTED`, `ALREADY_DELIVERED`, `ALREADY_ON_WAITLIST`, `BOOKING_ALREADY_RELEASED`, `BOOKING_CANCELLED`, `BOOKING_NOT_ACTIVE`, `BOOKING_NOT_CANCELLABLE_IN_STATE`, `BOOKING_NOT_FINISHED`, `BOOKING_NOT_PAID`, `FACILITY_ALREADY_INACTIVE`, `FACILITY_CAPACITY_CONFLICT`, `FACILITY_HAS_FUTURE_BOOKINGS`, `FACILITY_HOURS_CONFLICT`, `FACILITY_NAME_TAKEN`, `FACILITY_UNDER_MAINTENANCE`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `INCIDENT_OVERLAP`, `INVALID_BOOKING_STATE`, `INVALID_STATUS_TRANSITION`, `NO_ACTIVE_OFFER`, `OFFER_EXPIRED`, `PAYMENT_ALREADY_COMPLETED`, `PAYMENT_EXPIRED`, `PAYMENT_NOT_COMPLETED`, `PAYMENT_NOT_REFUNDABLE`, `PRICE_CHANGED`, `REPORT_NOT_EDITABLE`, `REPORT_STATUS_UNCHANGED`, `SLOT_ALREADY_BOOKED`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `SLOT_NO_LONGER_AVAILABLE`, `USER_ALREADY_BOOKED`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT` |
+| 409 – Conflict – starea resursei nu permite acțiunea | `ACCESS_UNCHANGED`, `ACCOUNT_UNVERIFIED`, `ACTIVITY_ALREADY_ENDED`, `ACTIVITY_CANCELLED`, `ACTIVITY_CONFLICTS_WITH_BOOKINGS`, `ACTIVITY_OVERLAPS_ACTIVITY`, `ADMIN_ACCESS_PROTECTED`, `ALREADY_DELIVERED`, `ALREADY_ON_WAITLIST`, `BOOKING_ALREADY_RELEASED`, `BOOKING_CANCELLED`, `BOOKING_NOT_ACTIVE`, `BOOKING_NOT_CANCELLABLE_IN_STATE`, `BOOKING_NOT_FINISHED`, `BOOKING_NOT_PAID`, `EMAIL_ALREADY_REGISTERED`, `FACILITY_ALREADY_INACTIVE`, `FACILITY_CAPACITY_CONFLICT`, `FACILITY_HAS_FUTURE_BOOKINGS`, `FACILITY_HOURS_CONFLICT`, `FACILITY_NAME_TAKEN`, `FACILITY_UNDER_MAINTENANCE`, `IMPACT_CHANGED_REVIEW_REQUIRED`, `INCIDENT_NOT_ACTIVE`, `INCIDENT_OVERLAP`, `INVALID_BOOKING_STATE`, `INVALID_STATUS_TRANSITION`, `NO_ACTIVE_OFFER`, `OFFER_EXPIRED`, `PAYMENT_ALREADY_COMPLETED`, `PAYMENT_EXPIRED`, `PAYMENT_NOT_COMPLETED`, `PAYMENT_NOT_REFUNDABLE`, `PRICE_CHANGED`, `REPORT_NOT_EDITABLE`, `REPORT_STATUS_UNCHANGED`, `SLOT_ALREADY_BOOKED`, `SLOT_BLOCKED_BY_UNIVERSITY_ACTIVITY`, `SLOT_IS_FREE_BOOK_DIRECTLY`, `SLOT_NO_LONGER_AVAILABLE`, `USER_ALREADY_BOOKED`, `WAITLIST_NOT_AVAILABLE_FOR_BLOCKED_SLOT` |
 | 410 – Gone – link expirat | `LINK_EXPIRED` |
 | 413 – Payload Too Large – fișier prea mare | `FILE_TOO_LARGE`, `PHOTO_TOO_LARGE` |
 | 422 – Unprocessable Entity – încalcă o regulă de business | `ACTIVITY_ALREADY_STARTED`, `BOOKING_NOT_IN_PROGRESS`, `CANCELLATION_WINDOW_EXPIRED`, `CHANNEL_UNAVAILABLE`, `CONFIRMATION_REQUIRED`, `DUPLICATE_CATEGORY`, `EMPTY_FILE`, `IMPORT_HAS_ERRORS`, `INVALID_BOOKING`, `INVALID_CSV_HEADER`, `INVALID_PHOTO`, `INVALID_RECURRENCE`, `INVALID_TIME_RANGE`, `IN_APP_REQUIRED`, `MODIFICATION_WINDOW_EXPIRED`, `OUTSIDE_OPENING_HOURS`, `SAFETY_CONFIRMATION_REQUIRED`, `SLOT_IN_THE_PAST`, `TOO_MANY_ROWS`, `URGENT_CHANNEL_REQUIRED` |
-| 429 – Too Many Requests – limită depășită | `PAYMENT_ATTEMPTS_EXCEEDED`, `REPORT_LIMIT_REACHED` |
+| 429 – Too Many Requests – limită depășită | `LOGIN_LOCKED`, `PAYMENT_ATTEMPTS_EXCEEDED`, `REPORT_LIMIT_REACHED` |
 | 500 – Internal Server Error – eroare neprevăzută | `INTERNAL_ERROR` |
 | 501 – Not Implemented | `SSO_NOT_CONFIGURED` |
 | 503 – Service Unavailable – serviciu extern indisponibil | `EMAIL_NOT_SENT` |
@@ -902,6 +936,7 @@ Backend-ul îl respectă; diferențele sunt doar adăugiri sau lucruri încă ne
 
 | Zonă | Endpoint-uri |
 |---|---|
+| Autentificare | `POST /auth/register`, `POST /auth/login` (contul USV cu e-mail și parolă, pentru pagina „Cont USV” din frontend) |
 | Plăți | `GET /bookings/price-quote`, `/payments` (listă, detalii, `confirm`, `receipt`), `/admin/payments` (listă, detalii, export, `refund`) |
 | Rezervări | `PATCH /bookings/{id}` (mutarea într-un alt interval) |
 | Evaluări (KAN-108) | `GET` / `PUT` / `DELETE /bookings/{id}/rating`, `GET /facilities/{id}/ratings` |
