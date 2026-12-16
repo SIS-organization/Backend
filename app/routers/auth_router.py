@@ -11,12 +11,17 @@ from app.core.config import get_settings
 from app.routers.dependencies import CurrentSessionId, CurrentUser, DbSession
 from app.schemas.auth import (
     AuthTokens,
+    ExternalLoginRequest,
+    ExternalRegisterRequest,
+    ExternalRegisterResponse,
     PasswordAuthTokens,
     PasswordLoginRequest,
     PasswordRegisterRequest,
     RefreshRequest,
+    VerifyExternalEmailRequest,
 )
 from app.services.auth_service import AuthService
+from app.services.external_auth_service import ExternalAuthService
 from app.services.password_auth_service import PasswordAuthService
 from app.services.session_service import SessionService
 from app.services.sso import SsoProvider, build_sso_provider
@@ -144,6 +149,67 @@ def login(
 ) -> PasswordAuthTokens:
     _no_store(response)
     return PasswordAuthService(db).login(body)
+
+
+@router.post(
+    "/external/register",
+    response_model=ExternalRegisterResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Înregistrare public extern",
+    description=(
+        "Creează un cont extern neverificat și trimite un link de confirmare "
+        "valabil 24 de ore. După verificarea e-mailului, autentificarea folosește "
+        "aceleași sesiuni și token-uri ca restul aplicației."
+    ),
+    responses={
+        400: {"description": "Date invalide sau termenii neacceptați."},
+        409: {"description": "Există deja un cont cu acest e-mail."},
+        503: {"description": "E-mailul de verificare nu a putut fi trimis."},
+    },
+)
+def register_external(
+    body: ExternalRegisterRequest, db: DbSession
+) -> ExternalRegisterResponse:
+    return ExternalAuthService(db).register(body)
+
+
+@router.post(
+    "/external/verify-email",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Verifică e-mailul publicului extern",
+    responses={
+        400: {"description": "Token de verificare invalid."},
+        410: {"description": "Token de verificare expirat."},
+    },
+)
+def verify_external_email(
+    body: VerifyExternalEmailRequest, db: DbSession
+) -> Response:
+    ExternalAuthService(db).verify_email(body.token)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/external/login",
+    response_model=AuthTokens,
+    summary="Autentificare public extern",
+    description=(
+        "Autentifică un cont extern cu e-mail verificat. Contul folosește același "
+        "hash de parolă, protecția la încercări repetate și serviciul de sesiuni "
+        "ca autentificarea USV."
+    ),
+    responses={
+        401: {"description": "E-mail sau parolă greșite."},
+        403: {"description": "E-mail neverificat sau cont suspendat."},
+        429: {"description": "Prea multe încercări greșite."},
+    },
+)
+def login_external(
+    body: ExternalLoginRequest, response: Response, db: DbSession
+) -> AuthTokens:
+    _no_store(response)
+    return ExternalAuthService(db).login(body)
 
 
 @router.post(

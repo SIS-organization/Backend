@@ -1,6 +1,6 @@
 """Scheme pentru autentificare (conform schemei `AuthTokens` din Swagger)."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StringConstraints, field_validator
 
@@ -47,6 +47,16 @@ Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
 PersonName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)
 ]
+ExternalName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)
+]
+ExternalEmail = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_lower=True, min_length=3, max_length=100
+    ),
+]
+ExternalPassword = Annotated[str, StringConstraints(min_length=10, max_length=128)]
 
 
 class PasswordLoginRequest(CamelModel):
@@ -84,3 +94,60 @@ class PasswordAuthTokens(AuthTokens):
     `accessToken`), câmpul pe care îl citește pagina „Cont USV” din frontend."""
 
     token: str
+
+
+class ExternalRegisterRequest(CamelModel):
+    """Datele pentru crearea unui cont de public extern."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: ExternalName
+    email: ExternalEmail
+    password: ExternalPassword
+    accept_terms: Literal[True]
+
+    @field_validator("email")
+    @classmethod
+    def _valid_external_email(cls, value: str) -> str:
+        local, separator, domain = value.rpartition("@")
+        if (
+            not separator
+            or not local
+            or "." not in domain
+            or any(character.isspace() for character in value)
+        ):
+            raise ValueError("Introdu o adresă de e-mail validă.")
+        if domain in {"student.usv.ro", "usm.ro"}:
+            raise ValueError(
+                "Pentru o adresă instituțională, folosește autentificarea USV."
+            )
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Parola nu poate conține doar spații.")
+        return value
+
+
+class ExternalLoginRequest(CamelModel):
+    """Corpul `POST /auth/external/login`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class VerifyExternalEmailRequest(CamelModel):
+    """Token-ul din linkul de confirmare trimis prin e-mail."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=1, max_length=4096)
+
+
+class ExternalRegisterResponse(CamelModel):
+    user_id: int
+    email_verification_required: bool = True

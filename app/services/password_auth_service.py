@@ -112,6 +112,15 @@ class PasswordAuthService:
     # ---------- POST /auth/login ----------
     def login(self, body: PasswordLoginRequest) -> PasswordAuthTokens:
         """Autentificarea cu e-mail și parolă; face commit."""
+        return _with_token(self._login(body, allow_external=False))
+
+    def login_external(self, body: PasswordLoginRequest) -> AuthTokens:
+        """Autentificarea publicului extern prin aceleași parole și sesiuni."""
+        return self._login(body, allow_external=True)
+
+    def _login(
+        self, body: PasswordLoginRequest, *, allow_external: bool
+    ) -> AuthTokens:
         now = now_local()
         user = self._find(body.email, lock=True)
         if user is None:
@@ -143,11 +152,21 @@ class PasswordAuthService:
         user.failed_login_attempts = 0
         user.login_locked_until = None
         if user.role == UserRole.EXTERNAL:
+            if not allow_external:
+                self.db.commit()
+                raise ForbiddenError(
+                    "Contul de public extern are propria autentificare.",
+                    code="EXTERNAL_ACCOUNT",
+                )
+            if user.access_status == AccessStatus.UNVERIFIED:
+                self.db.commit()
+                raise ForbiddenError(
+                    "Verifică adresa de e-mail înainte de autentificare.",
+                    code="EMAIL_NOT_VERIFIED",
+                )
+        elif allow_external:
             self.db.commit()
-            raise ForbiddenError(
-                "Contul de public extern are propria autentificare.",
-                code="EXTERNAL_ACCOUNT",
-            )
+            raise self._invalid()
         if user.access_status == AccessStatus.SUSPENDED:
             self.db.commit()
             raise ForbiddenError(
@@ -156,7 +175,7 @@ class PasswordAuthService:
                 code="ACCOUNT_SUSPENDED",
             )
         user.last_login_at = now
-        return _with_token(SessionService(self.db).start(user))
+        return SessionService(self.db).start(user)
 
     # ---------- intern ----------
     def _find(self, email: str, *, lock: bool) -> User | None:
