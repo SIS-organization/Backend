@@ -120,8 +120,20 @@ SSO-ul real al universității nu este disponibil, așa că în dezvoltare se fo
   Aceeași comandă setează parola oricărui cont existent (de exemplu `andrei.munteanu@student.usv.ro`, pentru
   testare); conturile din datele de pornire nu au parolă până atunci.
 
+**Publicul extern** își creează un cont separat, cu o adresă de e-mail personală:
+
+1. `POST /v1/auth/external/register` cu `name`, `email`, o parolă de cel puțin 10 caractere și `acceptTerms: true`.
+2. Deschide linkul primit prin e-mail (`POST /v1/auth/external/verify-email`); linkul expiră după 24 de ore.
+3. Intră cu `POST /v1/auth/external/login`. După verificare, primește același tip de token de acces și sesiune
+   cu reînnoire folosit de conturile USV.
+
+Cu `EMAIL_MODE=simulated` e-mailul nu este expediat; pentru fluxul complet local configurează SMTP/Mailpit
+conform [secțiunii de e-mail](#configurare).
+
 Toate endpoint-urile cer token, în afară de `/health`, `/auth/sso/*`, `/auth/register`, `/auth/login`,
-`/auth/refresh`, `/sports`, `/amenities` și `/rules`. Zona `/admin/*` este doar pentru administratori. Detalii: [docs/api.md](docs/api.md#2-autentificare-și-roluri).
+`/auth/external/register`, `/auth/external/verify-email`, `/auth/external/login`, `/auth/refresh`, `/sports`,
+`/amenities` și `/rules`. Zona `/admin/*` este doar pentru administratori. Detalii:
+[docs/api.md](docs/api.md#2-autentificare-și-roluri).
 
 ## Configurare
 

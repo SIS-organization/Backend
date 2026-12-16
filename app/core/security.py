@@ -31,6 +31,7 @@ SSO_CODE = "sso_code"
 PKCE = "pkce"
 # Linkul de anulare rapidă din reminder (`/bookings/quick-cancel/{token}`).
 QUICK_CANCEL = "quick_cancel"
+EMAIL_VERIFICATION = "email_verification"
 
 
 def derive_key(purpose: str) -> bytes:
