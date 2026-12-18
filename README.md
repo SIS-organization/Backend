@@ -44,23 +44,30 @@ campusul Universității „Ștefan cel Mare” din Suceava. Construit cu **Fast
 ## Pornire rapidă
 
 ### Varianta A: Docker (cel mai simplu)
-
-Ai nevoie doar de [Docker Desktop](https://www.docker.com/products/docker-desktop/). Pornește tot proiectul
-(backend, frontend, PostgreSQL, Mailpit) cu datele de test:
+Ai nevoie doar de [Docker Desktop](https://www.docker.com/products/docker-desktop/) (pornit). Pornește tot
+proiectul (backend, frontend, PostgreSQL, Mailpit) cu datele de test. Comenzile se rulează într-un terminal
+deschis în folderul proiectului de backend (unde este `docker-compose.yml`):
 
 ```bash
 copy .env.example .env        # Windows; apoi completează JWT_SECRET (vezi „Configurare”)
 docker compose up --build
 ```
 
-| Serviciu | Adresă |
-|---|---|
-| API (Swagger) | <http://localhost:8000/docs> |
-| Frontend | <http://localhost:5173> |
-| E-mailuri (Mailpit) | <http://localhost:8025> |
-| PostgreSQL | `localhost:5434`, utilizator `postgres` |
+Frontend-ul se ia din folderul `../../Frontend/Frontend` (altă cale: `FRONTEND_DIR` în `.env`).
+Implicit, el folosește datele lui de test (mock). Ca să fie conectat la backend-ul din Docker, pune în `.env`:
 
-Detalii: [docs/operare.md](docs/operare.md#docker-compose).
+```bash
+FRONTEND_USE_MOCK_API=false
+```
+
+și pornește din nou cu `docker compose up --build` (frontend-ul se reconstruiește cu noua setare).
+
+Baza din Docker este separată de cea din pgAdmin (portul 5434). Parola administratorului se setează în
+container, după pornire:
+
+```bash
+docker compose exec backend python -m app.cli seteaza-parola admin@usm.ro
+```
 
 ### Varianta B: local (Windows / PyCharm)
 
