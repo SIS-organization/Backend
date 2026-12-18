@@ -77,13 +77,16 @@ Ai nevoie de Python 3.10+ și PostgreSQL 16 (cu pgAdmin 4).
 2. **Configurarea**: copiază `.env.example` ca `.env` și completează `DATABASE_URL` (parola ta de PostgreSQL) și
    `JWT_SECRET` (vezi [Configurare](#configurare)).
 
-3. **Baza de date**: în pgAdmin creează baza goală `db_campus_sports`, apoi:
+3. **Baza de date**: în pgAdmin creează baza goală `db_campus_sports` (aceeași ca în
+   `DATABASE_URL` din `.env`). Apoi, în terminalul de la pasul 1 (în folderul proiectului,
+   unde este `alembic.ini`, cu mediul virtual activat):
 
    ```bash
    alembic upgrade head
    ```
 
-   și rulează `database/seed.sql` în pgAdmin → *Query Tool* (conturile și facilitățile de test).
+   La final, în pgAdmin → *Query Tool* pe baza `db_campus_sports`, deschide fișierul
+   `database/seed.sql` din folderul proiectului și rulează-l (conturile și facilitățile de test).
 
 4. **Serverul**:
 
